@@ -45,6 +45,7 @@
   "EVENT_GAP_TOLERANCE_BREATHS": 0.0,
   "EVENT_MIN_QUALIFYING_FRACTION": 0.9,
   "FAMILY": "dataset",
+  "FLOW_DROPOUT_MIN_S": null,
   "FLOW_FALLBACK_STRATEGY": "ripsum_on_nasal_failure",
   "FLOW_GAP_SCALE_FREE": false,
   "FLOW_REFERENCE": "apnea",

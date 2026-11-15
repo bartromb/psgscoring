@@ -592,6 +592,7 @@ def analyse_one(args):
         # de sensorherkomst en bevestiging — nodig om de vereniging tegen de
         # NSRR-labels te leggen zonder de pijplijn opnieuw te draaien.
         _fc = dict(((res.get("meta") or {}).get("flow_channels") or {}))
+        rec["flow_dropout"] = (res.get("respiratory") or {}).get("flow_dropout")
         rec["flow_channels"] = {k: _fc.get(k) for k in (
             "apnea_sensor", "hypopnea_sensor", "reference_sensor",
             "thermistor_rejected", "thermistor_gate", "thermistor_check",

@@ -160,6 +160,7 @@ def _profile_to_legacy_dict(profile) -> dict:
         "RULE1B_GRADED": pp.rule1b_graded,
         "RULE1B_MIN_PROBA": pp.rule1b_min_proba,
         "FLOW_GAP_SCALE_FREE": pp.flow_gap_scale_free,
+        "FLOW_DROPOUT_MIN_S": pp.flow_dropout_min_s,
         "AROUSAL_LGBM": pp.arousal_lgbm,
         "AROUSAL_DETECTOR": pp.arousal_detector,
         "AROUSAL_UNET_THRESHOLD": pp.arousal_unet_threshold,

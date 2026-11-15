@@ -123,6 +123,174 @@ def _detect_signal_gaps(
     return excl, n_gaps
 
 
+def _breath_rhythm(seg: np.ndarray, sf: float) -> float:
+    """Sterkte van het ademritme in een stuk signaal, tussen 0 en 1: de hoogste
+    piek van de autocorrelatie, mits die bij een vertraging van 2 tot 10 s ligt
+    (6 tot 30 teugen per minuut).
+
+    Het stuk gaat eerst naar ongeveer 8 Hz en door een laagdoorlaatfilter van
+    0,7 Hz: hartslag en netbrom vallen weg, ademhaling blijft. De piek is een
+    lokaal maximum na het eerste dal, dus trage drift (die zonder dal
+    uitdooft) telt niet; ligt de hoogste piek onder 2 s, dan is het geen
+    ademhaling. Schaalvrij. Witte ruis geeft 0,1 tot 0,2, gewone ademhaling
+    boven 0,6.
+    """
+    from scipy.signal import butter, sosfiltfilt
+    x = np.asarray(seg, dtype=float)
+    stap = max(int(round(sf / 8.0)), 1)
+    fs = sf / stap
+    m = len(x) // stap
+    if m < int(12 * fs) or not np.all(np.isfinite(x[:m * stap])):   # minder dan 12 s: geen oordeel
+        return 0.0
+    y = x[:m * stap].reshape(m, stap).mean(axis=1)
+    idx = np.arange(len(y))
+    y = y - np.polyval(np.polyfit(idx, y, 1), idx)                  # lineaire trend eruit
+    if fs > 1.6:
+        y = sosfiltfilt(butter(4, 0.7, btype="low", fs=fs, output="sos"), y)
+    e = float(np.dot(y, y))
+    if not np.isfinite(e) or e <= 0:
+        return 0.0
+    f = np.fft.rfft(y, 2 * len(y))
+    ac = np.fft.irfft(f * np.conj(f))[:len(y)] / e
+    hi = min(int(10 * fs), len(ac) - 2)
+    lo = int(round(2 * fs))
+    if hi <= lo:
+        return 0.0
+    dal = int(np.argmin(ac[:hi + 1]))
+    best, best_i = 0.0, -1
+    for i in range(dal + 1, hi + 1):
+        if ac[i] >= ac[i - 1] and ac[i] >= ac[i + 1] and ac[i] > best:
+            best, best_i = float(ac[i]), i
+    if best_i < lo:
+        return 0.0
+    return max(0.0, min(1.0, best))
+
+
+def _sensor_dropout_mask(
+    flow_data: np.ndarray,
+    sf: float,
+    min_s: float,
+    rel: float = 0.05,
+    block_s: float = 4.0,
+    bridge_s: float = 8.0,
+    post_s: float = 15.0,
+    ref_mask: np.ndarray | None = None,
+    rhythm_min: float | None = 0.35,
+    rhythm_seg_s: float = 30.0,
+    return_info: bool = False,
+):
+    """Sensoruitval: stukken waarin het kanaal langer dan `min_s` vlak ligt.
+
+    Een echte apneu maakt een flowkanaal ook vlak; het onderscheid is de DUUR.
+    Een apneu duurt hoogstens `apnea.max_duration_s` (90 s), een losgeraakte
+    thermistor of canule minuten. `min_s` hoort daarom boven die maximumduur
+    te liggen (de aanroeper bewaakt dat).
+
+    "Vlak" is schaalvrij: de standaardafwijking in blokken van `block_s`
+    seconden (lang genoeg om bij 6 tot 30 teugen per minuut een flink stuk van
+    een teug te bevatten) ligt onder `rel` maal het 90e percentiel van diezelfde
+    blokwaarden. Het 90e percentiel is de activiteit van het kanaal wanneer het
+    werkt en blijft bruikbaar tot het kanaal 90 % van de nacht vlak ligt; de
+    MAD van het hele kanaal (de maat van de kanaalkwaliteit) zakt al naar de
+    ruisvloer zodra meer dan de helft vlak is. Een kanaal zonder enige
+    ademhaling heeft geen eigen activiteit om tegen af te zetten en krijgt
+    geen uitval: dat is het werk van de thermistorpoort.
+
+    Onderbrekingen tot `bridge_s` (een tik op een losse sensor) breken een blok
+    niet. Na elk blok blijft `post_s` uitgesloten voor de herstelflank, zoals
+    bij `_detect_signal_gaps`.
+
+    `ref_mask` (per sample, bv. het slaapmasker) beperkt de blokken waaruit het
+    90e percentiel komt. Zonder die beperking bepalen bewegingsartefacten in
+    waak de referentie en geldt rustige of zwakke ademhaling in slaap als vlak
+    (gemeten op MESA, 14-11-2026: een zwakke maar werkende canule verloor zo
+    266 slaapminuten). Ligt het kanaal de hele slaap vlak maar werkte het in
+    waak, dan heeft de slaap geen eigen activiteit: valt de slaapreferentie
+    onder een vijftigste van die van de hele opname (een ruisvloer, geen
+    ademhaling; bewegingsartefacten halen die verhouding niet omdat ze op het
+    ADC-bereik vastlopen), dan geldt de hele opname.
+
+    RITMETOETS (derde versie, 15-11-2026). De signaalgrootte onderscheidt een
+    dode canule niet van een verzwakte die nog ademt (gemeten op MESA: 3 van 6
+    bekeken blokken hadden nog ademritme, en daar zaten de menselijke
+    hypopneeen die de poort wegnam). Binnen een vlak blok krijgt elk stuk van
+    `rhythm_seg_s` seconden een ritmesterkte (`_breath_rhythm`); over vijf
+    stukken wordt de mediaan genomen, en alleen waar die onder `rhythm_min`
+    blijft gedurende minstens `min_s` is het uitval. `rhythm_min=None` slaat de
+    toets over (het gedrag van de tweede versie).
+
+    Returns (masker per sample, [[onset_s, duur_s], ...]); met `return_info`
+    ook een dict met de gebruikte referentie ("sleep" of "recording"), het
+    aantal vlakke blokken en hoeveel daarvan de ritmetoets helemaal behield.
+    """
+    info = {"reference": "recording", "n_flat_blocks": 0, "n_rhythm_kept": 0}
+    x = np.asarray(flow_data, dtype=float)
+    n = len(x)
+    mask = np.zeros(n, dtype=bool)
+    blk = max(int(round(block_s * sf)), 2)
+    nb = n // blk
+    if nb < 2 or not min_s or min_s <= 0:
+        return (mask, [], info) if return_info else (mask, [])
+    act = np.nanstd(x[:nb * blk].reshape(nb, blk), axis=1)
+    act = np.where(np.isfinite(act), act, 0.0)
+    ref = float(np.percentile(act, 90))
+    if ref_mask is not None and len(ref_mask) >= nb * blk:
+        in_ref = np.asarray(ref_mask[:nb * blk], dtype=bool).reshape(nb, blk).mean(axis=1) > 0.5
+        if int(in_ref.sum()) >= 30:                       # minstens twee minuten om een percentiel uit te nemen
+            ref_sleep = float(np.percentile(act[in_ref], 90))
+            if ref_sleep >= 0.02 * ref:
+                ref = ref_sleep
+                info["reference"] = "sleep"
+    if ref <= 0:                      # volledig constant kanaal: de hele opname is uitval
+        flat = np.ones(nb, dtype=bool)
+    else:
+        flat = act < rel * ref
+    # korte onderbrekingen overbruggen
+    max_gat = int(bridge_s // block_s)
+    if max_gat > 0 and flat.any():
+        idx = np.flatnonzero(flat)
+        for a, b in zip(idx[:-1], idx[1:]):
+            if 1 < b - a <= max_gat + 1:
+                flat[a:b] = True
+    stukken = []
+    labeled, _ = label(flat)
+    for sl in find_objects(labeled):
+        if sl is None:
+            continue
+        a, b = sl[0].start, sl[0].stop
+        duur = (b - a) * blk / sf
+        if duur < float(min_s):
+            continue
+        info["n_flat_blocks"] += 1
+        s0, s1 = a * blk, b * blk
+        if rhythm_min is None:
+            delen = [(s0, s1)]
+        else:
+            seg = max(int(round(rhythm_seg_s * sf)), 1)
+            ns = max((s1 - s0) // seg, 1)
+            r = np.array([_breath_rhythm(x[s0 + i * seg: min(s1, s0 + (i + 1) * seg)], sf)
+                          for i in range(ns)])
+            # mediaan over vijf stukken: een enkel stuk met toevallig ritme of ruis beslist niet
+            rm = np.array([np.median(r[max(0, i - 2): i + 3]) for i in range(ns)])
+            dood = rm < float(rhythm_min)
+            delen = []
+            lab2, _ = label(dood)
+            for sl2 in find_objects(lab2):
+                if sl2 is None:
+                    continue
+                i0, i1 = sl2[0].start, sl2[0].stop
+                d0 = s0 + i0 * seg
+                d1 = s1 if i1 == ns else s0 + i1 * seg
+                if (d1 - d0) / sf >= float(min_s):
+                    delen.append((d0, d1))
+            if not delen:
+                info["n_rhythm_kept"] += 1
+        for d0, d1 in delen:
+            mask[d0: min(n, d1 + int(post_s * sf))] = True
+            stukken.append([round(d0 / sf, 1), round((d1 - d0) / sf, 1)])
+    return (mask, stukken, info) if return_info else (mask, stukken)
+
+
 def _build_postapnea_recovery_mask(
     apnea_events: list,
     n_samples: int,
@@ -567,6 +735,16 @@ def detect_respiratory_events(
     """
     result: dict = {"success": False, "events": [], "summary": {}, "error": None,
                     "n_gap_excluded": 0, "n_posthyperpnea_recovery_s": 30}
+    # Uitvalduur onder de maximale apneuduur zou een echte lange apneu als
+    # sensoruitval wegnemen. Dat is een configuratiefout, geen "nacht zonder
+    # events": buiten de try, zodat het altijd zichtbaar is.
+    _prof = scoring_profile if isinstance(scoring_profile, dict) else {}
+    _drop_min = _prof.get("FLOW_DROPOUT_MIN_S")
+    if _drop_min is not None and float(_drop_min) <= float(
+            _prof.get("APNEA_MAX_DUR_S", APNEA_MAX_DUR_S)):
+        raise ValueError(
+            f"FLOW_DROPOUT_MIN_S ({_drop_min}) moet boven de maximale apneuduur "
+            f"({_prof.get('APNEA_MAX_DUR_S', APNEA_MAX_DUR_S)} s) liggen")
     try:
         # ── Effortbanden: lengte toetsen vóór er iets mee gerekend wordt ──
         # thorax/abdomen reizen zonder eigen samplefrequentie mee en delen
@@ -720,6 +898,11 @@ def detect_respiratory_events(
         # mesa-sleep-0001) terwijl een losgeraakte canule ruist en dus als
         # aaneengesloten apneus scoort.
         _gap_sf = bool(sp.get("FLOW_GAP_SCALE_FREE", False))
+        # Sensoruitval (profielveld flow_dropout_min_s, default None = uit):
+        # een stuk dat langer dan de maximale apneuduur vlak ligt is een losse
+        # sensor, geen reeks apneus. Zie `_sensor_dropout_mask`.
+        _DROP_MIN = sp.get("FLOW_DROPOUT_MIN_S")
+        _DROP_MIN = float(_DROP_MIN) if _DROP_MIN is not None else None
         # v0.5.1: profile-tunable baseline window/percentile
         _BL_WIN_S  = sp.get("BASELINE_WINDOW_S", 300)
         _BL_PCT    = sp.get("BASELINE_PERCENTILE", 95.0)
@@ -744,7 +927,7 @@ def detect_respiratory_events(
         _PHASE_SPLIT = str(sp.get("BREATH_PHASE_SPLIT", "midpoint"))
         _pre_key = "|".join(str(x) for x in (
             _ENV_KEY, _BL_WIN_S, _BL_PCT, int(_gap_sf), int(_FORCE_LIN),
-            _PHASE_SPLIT))
+            _PHASE_SPLIT, _DROP_MIN))
 
         def _cache(_key, _fn):
             _key = f"{_key}::{_pre_key}"
@@ -884,6 +1067,25 @@ def detect_respiratory_events(
         sleep_mask_ap = build_sleep_mask(hypno, sf_flow, len(flow_norm),  artifact_epochs)
         sleep_mask_hy = build_sleep_mask(hypno, sf_hy,   len(hypop_norm), artifact_epochs)
 
+        # Sensoruitval: referentie uit de slaap zelf (voor het uitvalmasker erin zit).
+        _slaap_ap = sleep_mask_ap
+        if _DROP_MIN is not None:
+            _drop_ap, _iv_ap, _inf_ap = _sensor_dropout_mask(
+                flow_data, sf_flow, _DROP_MIN, ref_mask=_slaap_ap, return_info=True)
+            gap_mask_ap = gap_mask_ap | _drop_ap
+            _kanaal_ap = {
+                "n": len(_iv_ap), "total_s": round(sum(d for _, d in _iv_ap), 1),
+                "sleep_s": round(float(np.count_nonzero(_drop_ap & _slaap_ap)) / sf_flow, 1),
+                "intervals_s": _iv_ap, "reference": _inf_ap["reference"],
+                "n_flat_blocks": _inf_ap["n_flat_blocks"], "n_rhythm_kept": _inf_ap["n_rhythm_kept"]}
+            result["flow_dropout"] = {
+                "min_s": _DROP_MIN, "post_s": 15.0, "rhythm_min": 0.35,
+                "apnea_channel": _kanaal_ap,
+                "hypopnea_channel": dict(_kanaal_ap, same_channel=True)}
+            if _iv_ap:
+                logger.info("Sensoruitval op het apneukanaal: %d blok(ken), %.0f s (waarvan %.0f s slaap) uitgesloten",
+                            len(_iv_ap), _kanaal_ap["total_s"], _kanaal_ap["sleep_s"])
+
         # Incorporate Fix 5 gap mask
         sleep_mask_ap = sleep_mask_ap & ~gap_mask_ap
         # Hypop gap mask: hergebruik flow gap mask als zelfde kanaal, anders apart berekenen
@@ -892,6 +1094,15 @@ def detect_respiratory_events(
         else:
             gap_mask_hy, _ = _detect_signal_gaps(hypop_flow, sf_hy,
                                                  scale_free=_gap_sf)
+            if _DROP_MIN is not None:
+                _drop_hy, _iv_hy, _inf_hy = _sensor_dropout_mask(
+                    hypop_flow, sf_hy, _DROP_MIN, ref_mask=sleep_mask_hy, return_info=True)
+                gap_mask_hy = gap_mask_hy | _drop_hy
+                result["flow_dropout"]["hypopnea_channel"] = {
+                    "n": len(_iv_hy), "total_s": round(sum(d for _, d in _iv_hy), 1),
+                    "sleep_s": round(float(np.count_nonzero(_drop_hy & sleep_mask_hy)) / sf_hy, 1),
+                    "intervals_s": _iv_hy, "same_channel": False, "reference": _inf_hy["reference"],
+                    "n_flat_blocks": _inf_hy["n_flat_blocks"], "n_rhythm_kept": _inf_hy["n_rhythm_kept"]}
         sleep_mask_hy = sleep_mask_hy & ~gap_mask_hy
 
         # De apneudrempel hangt af van WELKE sensor de apneus draagt. De

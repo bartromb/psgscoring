@@ -835,6 +835,38 @@ class PostProcessingRules:
     door als `arousal_limb_wired` en de limb-stap aan staan. Daarom is
     `aasm_v3_rec` aantoonbaar onbewogen -- daar is RDI gelijk aan AHI."""
 
+    flow_dropout_min_s: Optional[float] = None
+    """Sensoruitval: een flowkanaal dat langer dan dit aantal seconden vlak ligt
+    doet in dat stuk niet mee aan de eventdetectie. `None` = uit (elk profiel).
+
+    Aanleiding (herrekening 03-11-2026, 155 klinische nachten): op 9 nachten
+    lag de thermistor meer dan 20 % van de opname vlak terwijl de
+    thermistorpoort hem goedkeurde; de vereniging van thermistor- en
+    drukapneus telde op die stukken honderden apneus van 10 s (een nacht van
+    4 naar 492 apneus, AHI 6 naar 74 bij een ODI van 4).
+
+    Een echte apneu maakt het kanaal ook vlak. Het onderscheid is de duur:
+    een apneu duurt hoogstens `apnea.max_duration_s`, een losse sensor
+    minuten. De waarde moet daarom boven die maximumduur liggen (anders
+    ValueError); 120 s is de bedoelde stand. "Vlak" is schaalvrij, zie
+    `respiratory._sensor_dropout_mask`. Elk kanaal wordt op zijn eigen signaal
+    beoordeeld: op een montage met twee sensoren neemt de andere sensor het
+    stuk over. De noemer van de index verandert niet; de uitgesloten slaaptijd
+    per kanaal staat in `respiratory["flow_dropout"]` (`sleep_s`).
+
+    Tweede versie (14-11-2026, na een meting op 150 MESA-nachten): de maat
+    voor "vlak" komt uit de slaap zelf, niet uit de hele opname; en uitval op
+    het hypopneekanaal gaat ook naar de ademteugdetector, zodat er geen
+    hypopnee terugkomt op de plaats van een geschrapte apneu.
+
+    Derde versie (15-11-2026): een vlak blok is pas uitval als er ook geen
+    ademritme in zit (`respiratory._breath_rhythm`). Een verzwakte canule die
+    nog ademt blijft meedoen; daar zaten de menselijke hypopneeen die de
+    tweede versie wegnam.
+
+    Verschil met `flow_gap_scale_free`: dat veld kijkt naar stukken vanaf
+    10 s en neemt dus ook echte apneus weg; het is nooit geijkt."""
+
     flow_gap_scale_free: bool = False
     """Beoordeel signaaluitval op de flow schaalvrij in plaats van absoluut.
 

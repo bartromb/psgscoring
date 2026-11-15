@@ -1151,6 +1151,10 @@ def run_pneumo_analysis(
             _excl = [(float(e["onset_s"]),
                       float(e["onset_s"]) + float(e.get("duration_s") or 0))
                      for e in _apneas if e.get("onset_s") is not None]
+            # Sensoruitval op het hypopneekanaal: de teugen daar zijn ruis op een
+            # losse sensor. Zonder dit kwam er op de plaats van een geschrapte
+            # apneu een hypopnee terug (gemeten op MESA, 14-11-2026).
+            _excl = _excl + _dropout_exclude_intervals(_resp)
             _ar = (output.get("arousal") or {}).get("events") or []
             _hyps, _bdiag = score_hypopneas_breathwise(
                 breaths=_resp.get("_breaths", []),
@@ -3175,6 +3179,16 @@ def _thermistor_gate(profile: dict) -> str:
 
 
 _DUAL_SENSOR_CONFIRMATIONS = {"thermistor_or_consequence"}
+
+
+def _dropout_exclude_intervals(resp: dict) -> list:
+    """Uitvalblokken van het hypopneekanaal als (begin, einde)-paren, met de
+    herstelflank erbij. Leeg zonder `flow_dropout_min_s`."""
+    d = (resp or {}).get("flow_dropout") or {}
+    kanaal = d.get("hypopnea_channel") or {}
+    na = float(d.get("post_s") or 0.0)
+    return [(float(a), float(a) + float(duur) + na)
+            for a, duur in (kanaal.get("intervals_s") or [])]
 
 
 def _dual_sensor_confirmation(profile: dict) -> str | None:

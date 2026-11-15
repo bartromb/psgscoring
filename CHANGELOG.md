@@ -1,4 +1,4 @@
-# Ongereleased — codelezing 10-11-2026: vier bevindingen gerepareerd; twee velden voor het ademteugmasker, beide default uit
+# Ongereleased — codelezing 10-11-2026: vier bevindingen gerepareerd; twee velden voor het ademteugmasker en één voor sensoruitval, alle default uit
 
 Aanleiding: een volledige lezing van de bibliotheek (alle modules en tests). Elke reparatie
 heeft tests die eerst faalden (nagelopen tegen de code van HEAD) en is onafhankelijk
@@ -117,6 +117,55 @@ Waarom het veld toch uit blijft:
   artefactmasker, en de steekproef van 150 is voor eerdere metingen hergebruikt.
 
 Het venster van 120 s is niet afgesteld; een andere waarde is een nieuwe meting op andere nachten.
+
+## Gebouwd, default uit: `flow_dropout_min_s` (sensoruitval op een flowkanaal)
+
+Aanleiding: bij een herrekening van klinische nachten lag de thermistor op 9 nachten meer dan 20 %
+van de opname vlak terwijl de thermistorpoort hem goedkeurde; de vereniging van thermistor- en
+drukapneus telde op die stukken honderden apneus van 10 s.
+
+Met `flow_dropout_min_s` (seconden; `None` = uit op elk profiel, **geen enkele uitkomst
+verandert**) doet een flowkanaal dat langer dan die duur vlak ligt daar niet mee aan de
+eventdetectie (`respiratory._sensor_dropout_mask`). Het onderscheid met een echte apneu is de duur:
+de waarde moet boven `apnea.max_duration_s` liggen (anders ValueError); 120 s is de bedoelde stand.
+"Vlak" is schaalvrij (std per blok van 4 s onder 5 % van het 90e percentiel van het kanaal in
+slaap) en een blok is pas uitval als er ook geen ademritme in zit (`_breath_rhythm`:
+autocorrelatiepiek bij 2-10 s). Elk kanaal wordt apart beoordeeld; uitval op het hypopneekanaal
+gaat ook naar de ademteugdetector. De uitvoer `respiratory["flow_dropout"]` geeft per kanaal de
+blokken, de uitgesloten slaaptijd en hoeveel vlakke blokken het ritme behield. De noemer van de
+index verandert niet. Golden 9/9 ongewijzigd; de bevroren profielsnapshots kregen alleen de sleutel
+`FLOW_DROPOUT_MIN_S: null`. `scripts/validate_mesa.py` geeft `flow_dropout` door. Tests:
+`tests/test_flow_dropout.py` (32).
+
+Drie versies, elk gemeten op 150 andere MESA-nachten (veld uit tegen 120 s, tegen menselijke
+events, lezing telkens vooraf vastgelegd, onafhankelijk nagerekend). Alleen de gepaarde verschillen
+zijn tussen de kolommen vergelijkbaar.
+
+| `aasm_v3_breath_dual` | v1 signaalgrootte | v2 + slaapreferentie, masker naar teugdetector | v3 + ritmetoets (deze code) |
+|---|---|---|---|
+| gem. dF1 (eenzijdige p) | +0,023 (5,8e-8) | +0,017 (1,9e-5) | +0,004 (0,02) |
+| precisie | 0,619 → 0,693 | 0,593 → 0,679 | 0,617 → 0,651 |
+| recall | 0,618 → 0,606 | 0,607 → 0,585 | 0,616 → 0,602 |
+| gem. absolute AHI-fout (/u) | 8,07 → 6,32 | 8,51 → 6,94 | 6,79 → 6,14 |
+| referentie ≥ 15 gescoord < 15 | 11 → 13 | 15 → 21 | 11 → 12 |
+| hoogste AHI-tertiel, dF1 | +0,007 | −0,007 | −0,005 (p 0,03) |
+| vooraf vastgelegde regel | niet gehaald (bias) | gehaald | deels (hoge AHI niet) |
+
+Op `aasm_v3_rec` is er in geen enkele versie een repliceerbare winst.
+
+Waarom het veld uit blijft:
+
+- **de winst krimpt met elke reparatie**: per verloren terechte treffer verdwijnen 9,4, 6,3 en
+  4,3 valse events; in v3 is de primaire uitkomst fragiel (zonder de twee beste nachten p 0,05);
+- **de ritmetoets behoudt een verzwakte thermistor die nog ademt**, en daarop telt de detector
+  valse apneus (in de bekeken behouden blokken 88 % vals): mogelijk precies het klinische geval
+  waarvoor het veld bestaat. Dat is op MESA op enkele nachten gezien en niet op kliniekdata gemeten;
+- **bij hoge AHI gaan treffers verloren** waar de neusdruk echt dood is: de detector telde daar
+  apneus die typeblind samenvielen met menselijke hypopneeën. Het hypopneekanaal heeft geen sensor
+  die het overneemt;
+- de uitgesloten slaaptijd (3,7 % op de neusdruk in v3) blijft in de noemer;
+- het veld is niet strikt lokaal: de ademteugdetector herschat zijn globale grootheden, waardoor
+  enkele events buiten elk blok verschijnen of verdwijnen.
 
 ## Documentatie
 
