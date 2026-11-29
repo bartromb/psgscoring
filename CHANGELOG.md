@@ -1,4 +1,4 @@
-# Ongereleased — codelezing 10-11-2026: vier bevindingen gerepareerd; twee velden voor het ademteugmasker en één voor sensoruitval, alle default uit
+# v0.40.0 — 2026-11-29 — rapportmaten voorbij de AHI (oximetrie-burden, ΔHR, endotype-aanwijzingen, arousal burden); het rapportgetal van de hypoxic burden volgt de gepubliceerde definitie; codelezing 10-11: vier bevindingen gerepareerd; drie velden default uit (ademteugmasker 2x, sensoruitval)
 
 Aanleiding: een volledige lezing van de bibliotheek (alle modules en tests). Elke reparatie
 heeft tests die eerst faalden (nagelopen tegen de code van HEAD) en is onafhankelijk

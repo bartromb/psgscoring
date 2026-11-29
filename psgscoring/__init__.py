@@ -118,7 +118,7 @@ from .utils import (
     safe_r,
 )
 
-__version__ = "0.39.0"
+__version__ = "0.40.0"
 __all__ = [
     # Master
     "run_pneumo_analysis",
