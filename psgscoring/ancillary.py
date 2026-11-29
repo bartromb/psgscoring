@@ -522,6 +522,186 @@ def compute_event_hr_surge(
     return result
 
 
+DELTA_HR_SPAN_S = 60
+DELTA_HR_TROUGH_SEARCH_S = (-20, 5)
+DELTA_HR_PEAK_MAX_S = 45
+DELTA_HR_LOOKAHEAD_S = 5
+DELTA_HR_CLIMB_EPS_BPM = 0.1
+DELTA_HR_MIN_ENSEMBLE_RISE_BPM = 1.0
+DELTA_HR_FALLBACK_WINDOW_S = (0, 30)
+
+
+def compute_event_delta_hr(
+    hr_data,
+    sf_hr,
+    resp_events: list,
+    hypno: list,
+    source: str = "pulse",
+) -> dict:
+    """ΔHR: de pulsrespons op respiratoire events volgens Azarbarzin (bpm).
+
+    Azarbarzin e.a., *The Sleep Apnea-Specific Pulse-Rate Response Predicts
+    Cardiovascular Morbidity and Mortality*, AJRCCM 2021;203:1546, doi
+    10.1164/rccm.202010-3900OC: per event het verschil tussen de HOOGSTE
+    pulsfrequentie na het event, gezocht in een patiënt-eigen venster, en de
+    LAAGSTE pulsfrequentie tijdens het event; de nachtmaat is het gemiddelde
+    over de events. In SHHS (grenzen geciteerd uit Messineo e.a., Hypertension
+    2024, doi 10.1161/HYPERTENSIONAHA.123.22444): laag ≤ 5,8, midden 5,8–10,1,
+    hoog > 10,1 bpm; hoog tegen midden gaf meer niet-fatale en fatale
+    cardiovasculaire events, met een U-vorm en alleen bij niet-slaperige
+    deelnemers. De gepoolde RCT-analyse (Azarbarzin e.a., Eur Heart J 2026,
+    doi 10.1093/eurheartj/ehaf447) gebruikt > 9,4 bpm (derde tertiel), post hoc.
+
+    Dit is een ANDERE maat dan ``compute_event_hr_surge`` (Huang 2026: piek min
+    het gemiddelde van de 60 s vóór het event). Beide staan in de uitvoer.
+
+    Wat de bibliotheek zelf kiest: de constructie van het zoekvenster is niet
+    in de oorspronkelijke methodesectie nagelezen. Hier, naar analogie met de
+    hypoxic burden van dezelfde groep:
+      - de pulsreeksen van alle events in slaap worden gesynchroniseerd op het
+        eventeinde en gemiddeld (−60 tot +60 s);
+      - het dal van die gemiddelde kromme wordt gezocht rond het eventeinde
+        (−20 tot +5 s), en vandaar de eerste piek (geen waarde die 0,1 bpm
+        hoger ligt binnen de volgende 5 s; hoogstens +45 s);
+      - het venster loopt van het dal, maar nooit van vóór het eventeinde, tot
+        even ver voorbij de piek als de piek van het dal ligt;
+      - stijgt de gemiddelde kromme minder dan 1 bpm van dal tot piek, of
+        zijn er minder dan drie events, dan geldt een vast venster van 0 tot
+        30 s na het einde (``window_source`` = "fallback").
+    Gemeten op vier MESA-nachten (29-11-2026): het dal van de gemiddelde
+    kromme ligt 5 tot 9 s vóór het eventeinde, de stijging vlakt af rond +10 tot
+    +15 s en bedraagt 1,5 tot 3 bpm; een scherpe piek is er niet. Een eerdere
+    versie zocht het hoogste punt tot +45 s en koos op twee van die nachten een
+    venster dat pas 11 of 21 s na het einde begon.
+    Een event telt alleen als minstens de helft van de seconden tijdens het
+    event én in het venster een plausibele puls heeft. Alleen een pulse-kanaal
+    is een hartfrequentie; een ruw ECG geeft None met de reden.
+
+    Een maximum min een minimum is nooit negatief: op een pulsreeks met ruis
+    en zonder respons geeft de maat een positief getal (met 2 bpm ruis op 1 Hz
+    ongeveer 7 bpm). De oximeterpuls is zelf al gemiddeld, maar een ruizige
+    reeks leest dus als een respons. ``n_events_wake`` telt de events buiten
+    gescoorde slaap.
+
+    Rapportmaat: verandert geen index. De grenzen hierboven horen bij de
+    oorspronkelijke vensterconstructie en zijn dus niet zonder meer op dit
+    getal toe te passen.
+    """
+    events = [e for e in (resp_events or []) if e.get("onset_s") is not None]
+    result: dict = {
+        "delta_hr_mean_bpm": None,
+        "delta_hr_median_bpm": None,
+        "per_event_bpm": [],
+        "n_events_total": len(events),
+        "n_events_valid": 0,
+        "n_events_invalid": 0,
+        "n_events_wake": 0,
+        "unit": "bpm",
+        "method": "azarbarzin2021",
+        "source": source,
+        "search_window_s": None,
+        "window_source": None,
+        "reason": None,
+    }
+    if hr_data is None or sf_hr is None:
+        result["reason"] = "geen hartslagreeks (pulse-kanaal ontbreekt)"
+        return result
+    if source != "pulse":
+        result["reason"] = (f"afgeleid van kanaalrol '{source}' zonder "
+                            "R-piekdetectie — geen hartfrequentie")
+        return result
+    if not events:
+        result["reason"] = "geen respiratoire events"
+        return result
+
+    hr1 = _hr_to_1hz(hr_data, float(sf_hr))
+    n_sec = len(hr1)
+    in_sleep = []
+    for e in events:
+        onset = float(e["onset_s"])
+        ep = int(onset // EPOCH_LEN_S)
+        # Alleen gescoorde slaap (N1/N2/N3/R): een event buiten het hypnogram
+        # of in een artefact-epoch telt niet, zoals bij de arousal burden en
+        # de oximetrie-burden. Zonder hypnogram tellen alle events.
+        if hypno is not None and not (0 <= ep < len(hypno)
+                                      and is_sleep(hypno[ep])):
+            result["n_events_wake"] += 1
+            continue
+        in_sleep.append((onset, onset + float(e.get("duration_s") or 0.0)))
+
+    # ── Patiënt-eigen venster uit de op het eventeinde gesynchroniseerde puls ──
+    span = DELTA_HR_SPAN_S
+    segs = []
+    for _, end in in_sleep:
+        t0 = int(round(end))
+        if t0 - span < 0 or t0 + span + 1 > n_sec:
+            continue
+        seg = hr1[t0 - span:t0 + span + 1]
+        if np.sum(np.isnan(seg)) > 0.5 * len(seg):
+            continue
+        segs.append(seg)
+    left, right = DELTA_HR_FALLBACK_WINDOW_S
+    w_source = "fallback"
+    if len(segs) >= 3:
+        with np.errstate(all="ignore"):
+            ens = np.nanmean(np.array(segs), axis=0)
+        ok = ~np.isnan(ens)
+        if ok.sum() >= 0.9 * len(ens):
+            if not ok.all():
+                ens = np.interp(np.arange(len(ens)), np.flatnonzero(ok), ens[ok])
+            ens = np.convolve(np.pad(ens, 1, mode="edge"), np.ones(3) / 3,
+                              mode="valid")
+            # Dal bij het eventeinde (laatste minimum tussen -20 en +5 s), dan
+            # de eerste piek erna; het venster ligt symmetrisch rond die piek.
+            t_lo, t_hi = span + DELTA_HR_TROUGH_SEARCH_S[0], span + DELTA_HR_TROUGH_SEARCH_S[1] + 1
+            seg = ens[t_lo:t_hi]
+            idx = np.flatnonzero(seg <= seg.min() + 0.05)
+            tr = t_lo + int(idx[-1])
+            pk, grens = tr, span + DELTA_HR_PEAK_MAX_S
+            while True:
+                vooruit = ens[pk + 1:min(grens + 1, pk + 1 + DELTA_HR_LOOKAHEAD_S)]
+                if len(vooruit) == 0:
+                    break
+                k = int(np.argmax(vooruit))
+                if vooruit[k] > ens[pk] + DELTA_HR_CLIMB_EPS_BPM:
+                    pk = pk + 1 + k
+                else:
+                    break
+            if pk > tr and ens[pk] - ens[tr] >= DELTA_HR_MIN_ENSEMBLE_RISE_BPM:
+                # "Na het event": het venster begint nooit vóór het eventeinde,
+                # ook al ligt het dal van de gemiddelde kromme daar meestal.
+                left = max(0, tr - span)
+                right = min(DELTA_HR_PEAK_MAX_S, (pk - span) + (pk - tr))
+                w_source = "ensemble"
+    result["search_window_s"] = [int(left), int(right)]
+    result["window_source"] = w_source
+
+    deltas: list[float] = []
+    for onset, end in in_sleep:
+        a, b = max(0, int(np.floor(onset))), min(n_sec, int(np.ceil(end)))
+        during = hr1[a:b]
+        t0 = int(round(end))
+        w0, w1 = max(0, t0 + int(left)), min(n_sec, t0 + int(right) + 1)
+        after = hr1[w0:w1]
+        if (len(during) == 0 or len(after) == 0
+                or np.sum(~np.isnan(during)) < 0.5 * len(during)
+                or np.sum(~np.isnan(after)) < 0.5 * len(after)):
+            result["n_events_invalid"] += 1
+            continue
+        deltas.append(float(np.nanmax(after) - np.nanmin(during)))
+
+    result["n_events_valid"] = len(deltas)
+    if not deltas:
+        result["reason"] = ("geen respiratoir event in slaap met een bruikbare "
+                            "puls tijdens en na het event")
+        return result
+    arr = np.asarray(deltas, dtype=float)
+    result["per_event_bpm"] = [safe_r(x, 1) for x in deltas]
+    result["delta_hr_mean_bpm"] = safe_r(float(np.mean(arr)), 1)
+    result["delta_hr_median_bpm"] = safe_r(float(np.median(arr)), 1)
+    return result
+
+
 # ---------------------------------------------------------------------------
 # Snoring
 # ---------------------------------------------------------------------------

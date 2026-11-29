@@ -172,6 +172,7 @@ def _ensemble_search_window(
     resp_events: list,
     pre_s: float = 60.0,
     post_s: float = 60.0,
+    window_method: str = "flanking",
 ) -> tuple:
     """
     Compute a subject-specific search window from the ensemble average
@@ -234,6 +235,63 @@ def _ensemble_search_window(
     # Find nadir of ensemble
     nadir_idx = int(np.nanargmin(ensemble_sm))
 
+    if window_method == "flanking":
+        # De EERSTE piek links en rechts van het dal (geen hogere waarde binnen
+        # de volgende 5 s), in plaats van het globale maximum hieronder. Bij
+        # dicht op elkaar volgende events bevat +/-60 s meerdere cycli; het
+        # globale maximum ligt dan een cyclus verder of aan de rand van het
+        # segment (gemeten 29-11-2026: op 4 van 5 PSG-IPA-opnames en 8 van 12
+        # MESA-nachten een rand op -60 of +60 s, vijf keer een venster dat
+        # vóór het eventeinde ophoudt).
+        # Het dal wordt gezocht waar een desaturatie na een event hoort te
+        # liggen: ná het eventeinde, tot het einde van het segment (bij trage
+        # circulatie ligt het dal 40 tot 50 s na het einde).
+        # Eigen afvlakking met randopvulling. De afvlakking hierboven
+        # (np.convolve, mode="same") vult de randen met nullen aan: de eerste
+        # en laatste samples van de kromme komen daardoor kunstmatig laag uit
+        # en het "dal" van het globale pad ligt altijd op een rand van het
+        # segment. Dat is de oorzaak van de randvensters; het globale pad
+        # blijft zoals het was, alleen om eerdere metingen na te spelen.
+        if win > 1 and len(ensemble) > win:
+            _pad = np.pad(ensemble, win, mode="edge")
+            ensemble_sm = np.convolve(_pad, kernel, mode="same")[win:-win]
+        z0 = int(np.searchsorted(time_axis, 0.0))
+        z1 = len(time_axis)
+        if z1 > z0 + 1:
+            # Het EERSTE dal na het eventeinde dat er toe doet: een lokaal
+            # minimum (laagste punt binnen +/-5 s) dat minstens half zo diep
+            # is als het diepste punt van het segment na het einde. Niet het
+            # diepste zonder meer: op nachten met weinig events bevat de
+            # kromme ook de daling van een volgend event (gemeten: vensters
+            # die pas 33 tot 40 s na het einde begonnen).
+            na = ensemble_sm[z0:z1]
+            r0 = max(0, z0 - int(10 * sf_spo2))
+            ref = float(np.nanmax(ensemble_sm[r0:z0 + int(5 * sf_spo2) + 1]))
+            diepst = ref - float(np.nanmin(na))
+            if diepst < 0.5:
+                # Geen desaturatie in de gemiddelde kromme (ruis op een vlakke
+                # saturatie): er is geen dal om een venster rond te leggen.
+                return -30.0, 30.0, ensemble, time_axis
+            half = max(1, int(5 * sf_spo2))
+            nadir_idx = z0 + int(np.nanargmin(na))
+            if diepst > 0:
+                for i in range(len(na)):
+                    lo, hi = max(0, i - half), min(len(na), i + half + 1)
+                    if (na[i] <= np.nanmin(na[lo:hi]) + 1e-9
+                            and ref - na[i] >= 0.5 * diepst):
+                        nadir_idx = z0 + i
+                        break
+        vooruit = max(1, int(5.0 * sf_spo2))
+        li = _flanking_peak(ensemble_sm, nadir_idx, -1, vooruit)
+        ri = _flanking_peak(ensemble_sm, nadir_idx, +1, vooruit)
+        left_offset_s = time_axis[li]
+        right_offset_s = time_axis[min(ri, len(time_axis) - 1)]
+        if (right_offset_s - left_offset_s) < 5:
+            # Ontaard venster: de aanroeper herkent de terugval aan -30/+30
+            # en meldt haar als window_source = "fallback".
+            left_offset_s, right_offset_s = -30.0, 30.0
+        return left_offset_s, right_offset_s, ensemble, time_axis
+
     # Left peak: max of ensemble before nadir.
     #
     # Azarbarzin defines the window as "the interval between the pre-event and
@@ -278,6 +336,7 @@ def compute_hypoxic_burden(
     baseline_method: str = "percentile",
     local_baseline_only: bool = False,
     cap_at_next_event: bool = False,
+    window_method: str = "flanking",
 ) -> dict:
     """
     Compute the hypoxic burden: total area of SpO2 desaturation
@@ -317,6 +376,19 @@ def compute_hypoxic_burden(
           docs/hypoxic_burden_bevinding.md for how the other two paths
           deviate and by how much.
 
+    window_method : str
+        Only for ``"ensemble"`` / ``"azarbarzin"``. ``"flanking"`` (default
+        since 29-11-2026): the window runs between the FIRST peaks on either
+        side of the first relevant nadir after event termination; a
+        degenerate window falls back to -30/+30 s and is reported as
+        ``window_source`` = "fallback". ``"global"`` (the default until then,
+        kept to replay earlier measurements): global maxima of the +/-60 s
+        ensemble curve around its nadir. That path has a defect: the
+        smoothing zero-pads the edges, so the nadir always lands on an edge
+        of the segment and the window runs to +/-60 s or falls back to
+        +/-30 s. See ``_ensemble_search_window`` and
+        docs/voorbij_de_ahi_20261129.md.
+
     Returns
     -------
     dict with keys:
@@ -346,6 +418,10 @@ def compute_hypoxic_burden(
         "baseline_method": baseline_method,
     }
 
+    if (baseline_method in ("ensemble", "azarbarzin")
+            and window_method not in ("global", "flanking")):
+        raise ValueError(f"window_method moet 'global' of 'flanking' zijn, "
+                         f"niet {window_method!r}")
     if spo2_data is None or len(resp_events) == 0 or sf_spo2 <= 0:
         return result
 
@@ -378,13 +454,18 @@ def compute_hypoxic_burden(
         if use_ensemble:
             ens_left_s, ens_right_s, _, _ = _ensemble_search_window(
                 spo2, sf_spo2, resp_events,
-                pre_s=60.0, post_s=60.0,
+                pre_s=60.0, post_s=60.0, window_method=window_method,
             )
             if ens_left_s is None:
                 # Not enough events for ensemble → fall back to percentile
                 use_ensemble = False
                 result["baseline_method"] = "percentile (ensemble fallback)"
             else:
+                result["window_method"] = window_method
+                if window_method == "flanking":
+                    result["window_source"] = (
+                        "fallback" if (ens_left_s, ens_right_s) == (-30.0, 30.0)
+                        else "ensemble")
                 result["ensemble_window_s"] = [
                     safe_r(ens_left_s, 1), safe_r(ens_right_s, 1)
                 ]
@@ -784,3 +865,244 @@ def detect_desaturations(
                 "drop_pct":   safe_r(drop),
             })
     return events
+
+
+# ---------------------------------------------------------------------------
+# Hypoxic burden uit de oximetrie alleen
+# ---------------------------------------------------------------------------
+
+HB_OXI_DROP_PCT = 2.0
+HB_OXI_BASELINE_S = 100.0
+HB_OXI_SPAN_S = 60.0
+HB_OXI_FALLBACK_WINDOW_S = (-30.0, 30.0)
+HB_OXI_PEAK_LOOKAHEAD_S = 5.0
+
+
+def _flanking_peak(curve: np.ndarray, start: int, step: int,
+                   lookahead: int, eps: float = 0.02) -> int:
+    """Loop vanaf `start` (het dal) naar buiten (`step` = -1 of +1) tot de
+    eerste piek: het punt vanwaar er binnen `lookahead` samples geen hogere
+    waarde meer volgt. Niet het globale maximum van het hele segment: bij
+    dicht op elkaar volgende desaturaties bevat +/-60 s meerdere cycli en ligt
+    het globale maximum een cyclus verder, waardoor het venster de buren
+    meetelt (gemeten op PSG-IPA: vensters tot aan de rand van het segment)."""
+    i, n = start, len(curve)
+    # Eerst over een vlak dal heen (1 %-gekwantiseerde oximetrie geeft dalen
+    # van vele seconden op één waarde): tot de rand van het plateau.
+    while 0 <= i + step < n and curve[i + step] <= curve[start] + eps:
+        i += step
+    while True:
+        lo, hi = (i + 1, min(n, i + 1 + lookahead)) if step > 0 else (
+            max(0, i - lookahead), i)
+        if hi <= lo:
+            return i
+        seg = curve[lo:hi]
+        j = int(np.argmax(seg)) if step > 0 else int(len(seg) - 1 - np.argmax(seg[::-1]))
+        if seg[j] > curve[i] + eps:
+            i = lo + j
+        else:
+            return i
+
+
+def compute_hypoxic_burden_oximetry(
+    spo2_data,
+    sf_spo2: float,
+    hypno: list,
+    drop_pct: float = HB_OXI_DROP_PCT,
+    baseline_s: float = HB_OXI_BASELINE_S,
+) -> dict:
+    """Hypoxic burden uit de oximetrie alleen, zonder gescoorde events.
+
+    Naar Esmaeili e.a., *Hypoxic Burden Based on Automatically Identified
+    Desaturations Is Associated with Adverse Health Outcomes*, Ann Am Thorac
+    Soc 2023, doi 10.1513/AnnalsATS.202303-248OC (abstract gelezen, de
+    methodesectie niet): desaturaties van minstens 2 % worden automatisch
+    gezocht (3 % en 4 % in de gevoeligheidsanalyse), de SpO2-krommen worden
+    gesynchroniseerd op het DAL in plaats van op het eventeinde, en het
+    patiënt-eigen zoekvenster is zoals bij Azarbarzin 2019 het interval tussen
+    de twee pieken van de gemiddelde kromme. In SHHS: Spearman 0,81 met de
+    eventgebonden burden en vergelijkbare associaties met de uitkomst.
+
+    Waarom naast de eventgebonden burden: deze maat hangt niet af van de
+    respiratoire scoring. Een flowkanaal dat uitvalt of een hypopneuregel die
+    anders ingesteld staat verandert haar niet. Lopen de twee ver uiteen, dan
+    zegt dat iets over de eventlijst.
+
+    Wat de bibliotheek zelf kiest (niet uit de bron):
+      - de desaturaties komen van ``detect_desaturations`` (daling tegen het
+        voortschrijdend maximum van 60 s, alleen in slaap);
+      - gerekend wordt op 1 Hz (gemiddelde per seconde);
+      - de basislijn per desaturatie is het maximum van de ``baseline_s``
+        (100 s) vóór het gedetecteerde BEGIN van de desaturatie, tot aan het
+        dal (naar analogie met Azarbarzin), en de oppervlakte telt vanaf de
+        laatste seconde waarop de saturatie nog op die basislijn lag;
+      - aanhoudende hypoxemie is geen desaturatie: van een daling die langer
+        dan ongeveer twee minuten op het dal blijft telt alleen het begin
+        (T90 meet de rest);
+      - de twee pieken zijn de EERSTE pieken links en rechts van het dal van
+        de gemiddelde kromme (geen hogere waarde binnen de volgende 5 s), niet
+        het globale maximum van het segment;
+      - het venster dekt minstens de hele gedetecteerde desaturatie (twee
+        dalen zonder herstel ertussen zijn voor de detector één desaturatie);
+      - waar de vensters van twee opeenvolgende desaturaties overlappen, stopt
+        elk venster halverwege de twee dalen (``n_windows_clipped``), zodat
+        geen seconde twee keer telt. De eventgebonden definitie doet dat niet;
+      - de drempel van 2 % vindt veel meer desaturaties dan er respiratoire
+        events gescoord worden, dus het NIVEAU is niet uitwisselbaar met de
+        eventgebonden burden (gemeten op PSG-IPA); de pipeline rekent de maat
+        daarom ook uit op 3 %;
+      - bij minder dan drie desaturaties of een ontaard venster geldt een vast
+        venster van −30 tot +30 s (``window_source`` = "fallback");
+      - hetzelfde plausibiliteitsplafond als de eventgebonden burden.
+
+    Geen referentiewaarde: de gepubliceerde afkapwaarden (kwintielen in MrOS
+    en SHHS) gelden voor de eventgebonden definitie.
+    """
+    result: dict = {
+        "hypoxic_burden": None,
+        "unit": "%·min/h",
+        "method": "esmaeili2023_oximetry",
+        "drop_pct": float(drop_pct),
+        "baseline_s": float(baseline_s),
+        "n_desaturations": 0,
+        "total_area_pct_s": 0.0,
+        "search_window_s": None,
+        "window_source": None,
+        "reason": None,
+    }
+    if spo2_data is None or sf_spo2 is None or sf_spo2 <= 0:
+        result["reason"] = "geen SpO2-signaal"
+        return result
+    if hypno is None:
+        result["reason"] = "geen hypnogram: de slaaptijd is onbekend"
+        return result
+    try:
+        raw = np.asarray(spo2_data, dtype=float).copy()
+        raw[(raw < 50) | (raw > 100)] = np.nan
+        # Alles op 1 Hz (gemiddelde per seconde). Een oximeter levert geen
+        # informatie boven 1 Hz, en op de bemonstering van de EDF (tot 256 Hz)
+        # kost het gesynchroniseerde gemiddelde honderden MB.
+        if abs(float(sf_spo2) - 1.0) < 1e-9:
+            spo2 = raw
+        elif sf_spo2 > 1.0:
+            sec = np.floor(np.arange(len(raw)) / float(sf_spo2)).astype(int)
+            n_sec = int(sec[-1]) + 1 if len(sec) else 0
+            ok = ~np.isnan(raw)
+            som = np.bincount(sec[ok], weights=raw[ok], minlength=n_sec)
+            cnt = np.bincount(sec[ok], minlength=n_sec)
+            spo2 = np.full(n_sec, np.nan)
+            spo2[cnt > 0] = som[cnt > 0] / cnt[cnt > 0]
+        else:
+            spo2 = np.repeat(raw, int(round(1.0 / float(sf_spo2))))
+        sf = 1.0
+        n = len(spo2)
+        sleep_mask = build_sleep_mask(hypno, sf, n)
+        tst_h = float(np.sum(sleep_mask & ~np.isnan(spo2))) / 3600
+        if tst_h < 0.1:
+            result["reason"] = "te weinig slaap met geldige SpO2"
+            return result
+
+        desats = detect_desaturations(spo2, sf, sleep_mask, drop_pct=drop_pct)
+        nadirs: list[int] = []
+        spans: dict[int, tuple[int, int]] = {}
+        for d in desats:
+            a = int(float(d["onset_s"]))
+            b = min(n, a + max(1, int(float(d["duration_s"]))))
+            seg = spo2[a:b]
+            if len(seg) == 0 or np.all(np.isnan(seg)):
+                continue
+            i0 = a + int(np.nanargmin(seg))
+            if i0 in spans:
+                continue
+            nadirs.append(i0)
+            spans[i0] = (a, b)
+        nadirs = sorted(nadirs)
+        result["n_desaturations"] = len(nadirs)
+        if not nadirs:
+            result["hypoxic_burden"] = 0.0
+            return result
+
+        # ── Patiënt-eigen venster uit de op het dal gesynchroniseerde krommen ──
+        span = int(HB_OXI_SPAN_S)
+        som = np.zeros(2 * span + 1)
+        tel = np.zeros(2 * span + 1)
+        n_seg = 0
+        for i0 in nadirs:
+            if i0 - span < 0 or i0 + span + 1 > n:
+                continue
+            seg = spo2[i0 - span:i0 + span + 1]
+            ok = ~np.isnan(seg)
+            if ok.sum() < 0.5 * len(seg):
+                continue
+            som[ok] += seg[ok]
+            tel[ok] += 1
+            n_seg += 1
+        left_s, right_s = HB_OXI_FALLBACK_WINDOW_S
+        source = "fallback"
+        if n_seg >= 3 and np.all(tel > 0):
+            ens = som / tel
+            ens = np.convolve(np.pad(ens, 1, mode="edge"), np.ones(3) / 3,
+                              mode="valid")
+            vooruit = max(1, int(HB_OXI_PEAK_LOOKAHEAD_S))
+            li = _flanking_peak(ens, span, -1, vooruit)
+            ri = _flanking_peak(ens, span, +1, vooruit)
+            cand_l, cand_r = float(li - span), float(ri - span)
+            if cand_l < 0 < cand_r and (cand_r - cand_l) >= 5:
+                left_s, right_s, source = cand_l, cand_r, "ensemble"
+        result["search_window_s"] = [safe_r(left_s, 1), safe_r(right_s, 1)]
+        result["window_source"] = source
+
+        total = 0.0
+        n_clipped = 0
+        n_base = int(baseline_s)
+        for k, i0 in enumerate(nadirs):
+            d0, d1 = spans[i0]
+            # Basislijn van VÓÓR de desaturatie: het hoogste punt in de 100 s
+            # vóór haar gedetecteerde begin, tot aan het dal. De detector
+            # meldt van een lange daling alleen de laatste minuut (zijn
+            # voortschrijdend maximum kijkt vooruit); een basislijn uit de
+            # 100 s vóór het DAL ligt dan in de daling zelf.
+            b0 = max(0, min(d0, i0) - n_base)
+            pre = spo2[b0:i0 + 1]
+            geldig = ~np.isnan(pre)
+            if not geldig.any():
+                continue
+            baseline = float(np.nanmax(pre))
+            # Vertrekpunt: de laatste seconde vóór het dal waarop de saturatie
+            # nog op de basislijn lag. Vandaar telt de oppervlakte.
+            op_basis = np.flatnonzero(geldig & (pre >= baseline - 0.5))
+            vertrek = b0 + int(op_basis[-1])
+            w0 = max(0, i0 + int(round(left_s)))
+            w1 = min(n, i0 + int(round(right_s)) + 1)
+            w0, w1 = min(w0, d0, vertrek), max(w1, d1)
+            # Geen dubbeltelling: het venster stopt halverwege het dal van de
+            # buur. Elke seconde hypoxemie hoort bij precies één desaturatie.
+            if k > 0:
+                mid = (nadirs[k - 1] + i0) // 2 + 1
+                if w0 < mid:
+                    w0, n_clipped = mid, n_clipped + 1
+            if k + 1 < len(nadirs):
+                mid = (i0 + nadirs[k + 1]) // 2 + 1
+                if w1 > mid:
+                    w1, n_clipped = mid, n_clipped + 1
+            seg = spo2[w0:w1]
+            ok = ~np.isnan(seg)
+            if np.sum(ok) < 2:
+                continue
+            total += float(np.sum(np.maximum(0.0, baseline - seg[ok])))
+
+        burden = safe_r((total / 60.0) / tst_h, 2)
+        result["total_area_pct_s"] = safe_r(total, 1)
+        result["n_windows_clipped"] = n_clipped
+        if burden is not None and burden > HYPOXIC_BURDEN_MAX_PLAUSIBLE:
+            result["hypoxic_burden_raw"] = burden
+            result["hypoxic_burden_unreliable"] = (
+                f"burden {burden:.0f} %·min/u ligt boven het plausibele "
+                f"maximum van {HYPOXIC_BURDEN_MAX_PLAUSIBLE:.0f} — dit meet de "
+                "signaalkwaliteit van de oximeter, niet de patiënt")
+        else:
+            result["hypoxic_burden"] = burden
+    except Exception as e:  # noqa: BLE001 — rapportmaat, nooit blokkerend
+        result["error"] = str(e)
+        result["reason"] = "berekening mislukt"
+    return result

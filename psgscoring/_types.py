@@ -206,7 +206,8 @@ class ScoringSummary(TypedDict, total=False):
 
     # ── Derived blocks ──
     phenotypes: Dict              # positional / REM / arousal phenotypes
-    ventilatory_burden: Dict
+    ventilatory_burden: Optional[float]   # percent of sleep breaths < 50 % (ventilation.py)
+    ventilatory_burden_method: str        # ventilation.VB_METHOD
     hypoventilation: Dict
     warnings: List[str]
 
@@ -450,5 +451,12 @@ class PneumoResults(TypedDict, total=False):
     cheyne_stokes: CheyneStokesBlock
     hypoxic_burden: HypoxicBurdenBlock
     hr_surge: HrSurgeBlock
+    # Rapportmaten voorbij de AHI (29-11-2026); geen ervan verandert een index.
+    hypoxic_burden_variants: Dict   # {"azarbarzin": HypoxicBurdenBlock,
+                                    #  "oximetry", "oximetry_3pct":
+                                    #  spo2.compute_hypoxic_burden_oximetry}
+    delta_hr: Dict                  # ancillary.compute_event_delta_hr (Azarbarzin 2021)
+    arousal_burden: Dict            # beyond_ahi.compute_arousal_burden (Shahrbabaki 2021)
+    endotype_clues: Dict            # beyond_ahi.compute_endotype_clues (Edwards-score + beschrijvend)
     postprocess: PostprocessBlock
     split_night: Dict               # only when run_pneumo_analysis(..., split_night=...) is requested

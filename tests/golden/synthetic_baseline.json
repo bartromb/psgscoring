@@ -81,7 +81,7 @@
       "success": true
     },
     "spo2": {
-      "hypoxic_burden": 0.22,
+      "hypoxic_burden": 15.79,
       "min_spo2": 91.0,
       "n_desaturations": 5,
       "odi_3pct": 31.6,
@@ -315,7 +315,7 @@
       "success": true
     },
     "spo2": {
-      "hypoxic_burden": 6.33,
+      "hypoxic_burden": 3.16,
       "min_spo2": 91.0,
       "n_desaturations": 5,
       "odi_3pct": 31.6,
@@ -398,7 +398,7 @@
       "success": true
     },
     "spo2": {
-      "hypoxic_burden": 0.17,
+      "hypoxic_burden": 12.63,
       "min_spo2": 91.0,
       "n_desaturations": 5,
       "odi_3pct": 31.6,
@@ -481,7 +481,7 @@
       "success": true
     },
     "spo2": {
-      "hypoxic_burden": 6.33,
+      "hypoxic_burden": 3.16,
       "min_spo2": 91.0,
       "n_desaturations": 5,
       "odi_3pct": 31.6,
@@ -570,7 +570,7 @@
       "success": true
     },
     "spo2": {
-      "hypoxic_burden": 0.22,
+      "hypoxic_burden": 15.79,
       "min_spo2": 91.0,
       "n_desaturations": 5,
       "odi_3pct": 31.6,
@@ -724,7 +724,7 @@
       "success": true
     },
     "spo2": {
-      "hypoxic_burden": 6.5,
+      "hypoxic_burden": 3.24,
       "min_spo2": 91.0,
       "n_desaturations": 4,
       "odi_3pct": 25.3,

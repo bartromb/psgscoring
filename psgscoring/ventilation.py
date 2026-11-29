@@ -2,35 +2,52 @@
 ventilation.py — Ventilatory burden (VB).
 
 Ventilatory burden quantifies the amount of reduced airflow across the night,
-independent of desaturation or arousal. As defined and validated by the Terrill/Sands
-group (*Ventilatory Burden*, Am J Respir Crit Care Med 2023; 208(11):1153 & 1216,
-Parekh et al.),
+independent of desaturation or arousal. Defined and validated by Parekh, Ayappa,
+Rapoport and colleagues (*Ventilatory Burden as a Measure of Obstructive Sleep
+Apnea Severity Is Predictive of Cardiovascular and All-Cause Mortality*, Am J
+Respir Crit Care Med 2023;208(11):1216, doi 10.1164/rccm.202301-0109OC):
 
     VB = the proportion of overnight breaths with < 50% of the normalized
          (eupneic) breathing amplitude — i.e. the percentage of "small breaths".
 
-It is a bounded 0–100% measure that independently predicts cardiovascular and
-all-cause mortality. A commonly cited **normative value is ≈ 25% or lower**; higher
-values indicate a greater ventilatory burden.
+**This implementation is not the published algorithm**, and the difference
+matters for the reference value:
 
-**Breath-based** implementation: each breath's amplitude is read as the *peak* of the
-normalized flow envelope within that breath. ``_compute_flow_norm`` already divides the
-Hilbert amplitude envelope by the adaptive (dynamic, ~95th-percentile) eupneic baseline,
-so 1.0 = eupneic; a breath whose peak is < ``threshold`` is a "small breath". Sampling
-the per-breath *peak* (rather than a time-fraction over the whole envelope) is essential:
-the smoothed envelope dips between breaths even during normal breathing, so a raw
+  ============================  ==============================  ===========================
+                                Parekh 2023                     this library
+  ============================  ==============================  ===========================
+  breath amplitude              mean flow in the middle third   peak of the normalized
+                                of inspiration; apneas imputed  Hilbert envelope within
+                                as zero-amplitude breaths       the breath
+  eupneic reference             moving average of the 10 most   adaptive ~95th-percentile
+                                recent prior breaths that are   baseline of
+                                < 150% of the previous average  ``_compute_flow_norm``
+                                and not flow-limited
+  which breaths                 all overnight breaths           breaths in sleep (when a
+                                                                hypnogram is given)
+  ============================  ==============================  ===========================
+
+The paper reports a healthy 95th percentile of 25.2–26.7% and a night-to-night
+ICC of 0.89 **for its own definition**. ``VB_NORMATIVE_MAX`` (25%) is that
+number; it has not been shown to apply to the value computed here
+(``VB_NORMATIVE_MAX_APPLIES`` is False). A report should print the value with
+its method (``VB_METHOD``) and without the 25% reference until the two have
+been compared on the same recordings.
+
+Why the per-breath *peak* and not a time-fraction over the envelope: the
+smoothed envelope dips between breaths even during normal breathing, so a raw
 time-fraction over-counts heavily.
 
-References:
-  - Parekh A, et al. Ventilatory Burden … Predictive of Cardiovascular and All-Cause
-    Mortality. AJRCCM 2023;208(11):1216.
-  - Ventilatory Burden: Development of a New Approach. AJRCCM 2023;208(11):1153.
+(Up to 29-11-2026 this docstring attributed the measure to another group. The
+attribution above was checked against the publication.)
 """
 from __future__ import annotations
 
 import numpy as np
 
-VB_NORMATIVE_MAX = 25.0   # ≈ normal upper bound (% of breaths), AJRCCM 2023
+VB_NORMATIVE_MAX = 25.0   # healthy 95th percentile for the PUBLISHED definition (Parekh 2023)
+VB_NORMATIVE_MAX_APPLIES = False   # not shown to apply to this implementation
+VB_METHOD = "envelope_peak_lt50pct"
 
 
 def compute_ventilatory_burden(flow_norm: np.ndarray | None,
@@ -56,7 +73,8 @@ def compute_ventilatory_burden(flow_norm: np.ndarray | None,
     Returns
     -------
     float | None : ventilatory burden in **percent (0–100)**, or None if it cannot be
-                   computed. Normative ≈ ``VB_NORMATIVE_MAX`` (25%) or lower.
+                   computed. Method ``VB_METHOD``; the published 25% reference
+                   is not established for this method (see module docstring).
     """
     if flow_norm is None or len(flow_norm) == 0 or not breaths:
         return None

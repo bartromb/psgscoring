@@ -3,8 +3,71 @@
 Aanleiding: een volledige lezing van de bibliotheek (alle modules en tests). Elke reparatie
 heeft tests die eerst faalden (nagelopen tegen de code van HEAD) en is onafhankelijk
 nagekeken: op 5 synthetische opnames x 4 profielen zonder split-night is de volledige uitvoer
-identiek aan 0.39.0. Golden 9/9 ongewijzigd; de bevroren profielsnapshots kregen alleen de
+identiek aan 0.39.0. Golden 9/9 ongewijzigd door de codelezing (wel door de wijziging van 29-11
+hieronder); de bevroren profielsnapshots kregen alleen de
 nieuwe sleutel `PEAK_MASK_SAME_SCALE: false`.
+
+## Gewijzigd 29-11-2026 — het gerapporteerde hypoxic-burden-getal (beslissing Bart)
+
+- **Het rapportgetal volgt de gepubliceerde definitie.** Nieuw profielveld
+  `hypoxic_burden_method` (`"percentile"` | `"azarbarzin"`, legacy-sleutel
+  `HYPOXIC_BURDEN_METHOD`); `"azarbarzin"` op alle profielen behalve `mesa_shhs` en
+  `chicago_1999`. **Wat verandert:** `hypoxic_burden`, `spo2.summary.hypoxic_burden` en
+  `hypoxic_burden_method` op de klinische profielen. Op 11 MESA-nachten lag het oude getal op 9
+  nachten hoger, vaak rond het dubbele (bijvoorbeeld 69 tegen 22). Het oude getal staat in
+  `hypoxic_burden_variants["percentile"]`. Geen AHI, ODI of event verandert. De bevroren
+  profielsnapshots kregen alleen de nieuwe sleutel met de oude waarde.
+  **Golden: 6 van de 9 synthetische gevallen opnieuw gezegend, alleen op `spo2.hypoxic_burden`**
+  (`apnea_clean` en `mv_scale_effort` 0,22 → 15,79; `hypopnea_clean` en `cms_arousal` 6,33 → 3,16;
+  `flat_dropout` 0,17 → 12,63; `spo2_dropout` 6,5 → 3,24). Mislukt de gepubliceerde definitie,
+  dan rapporteert de pipeline de eigen methode met haar eigen label en `fallback_reason`. De
+  reden van een leeg getal (plafond) staat nu ook in `spo2.summary.hypoxic_burden_unreliable`.
+  `docs/meet_hypoxic_burden_varianten.py` draait zonder `window_method` nu het nieuwe venster.
+- **Het zoekvenster van `baseline_method="ensemble"`/`"azarbarzin"` is hersteld.** De afvlakking
+  vulde de randen met nullen aan, waardoor het dal van de gemiddelde kromme altijd op een rand
+  van het segment lag en het venster tot ±60 s liep of terugviel op ±30 s (gemeten: een rand op
+  4 van 5 PSG-IPA-opnames en 8 van 12 MESA-nachten). Nieuwe parameter `window_method`:
+  `"flanking"` (standaard: afvlakking met randopvulling, eerste relevante dal na het eventeinde,
+  eerste piek links en rechts) of `"global"` (het oude venster, om eerdere metingen na te
+  spelen). De uitvoer meldt `window_method` en `window_source`. **Wat verandert:** elke aanroep
+  met `baseline_method="ensemble"` of `"azarbarzin"` zonder `window_method`. Een onbekende waarde
+  geeft een ValueError.
+
+## Toegevoegd 29-11-2026 — rapportmaten voorbij de AHI (geen index of event verandert)
+
+Aanleiding: een voordracht over fenotypes en endotypes van OSA en een literatuursearch naar wat
+daarvan uit een routine-PSG te berekenen is. Volledige beschrijving, keuzes van de bibliotheek
+en bronnen: `docs/voorbij_de_ahi_20261129.md`. De maten in deze sectie zijn uitvoer-additief; een
+toets vergelijkt de volledige uitvoer met een run waarin de nieuwe stappen uitgeschakeld zijn.
+Twee keer onafhankelijk nagekeken; de bevindingen zijn verwerkt, elk met een test die eerst
+faalde.
+Tests: `tests/test_beyond_ahi.py` (72).
+
+- **Hypoxic burden uit de oximetrie alleen** (`spo2.compute_hypoxic_burden_oximetry`, naar
+  Esmaeili 2023): automatisch gevonden desaturaties, gesynchroniseerd op het dal, zonder
+  eventlijst. In de uitvoer als `hypoxic_burden_variants["oximetry"]` (2 %) en
+  `["oximetry_3pct"]`. Het niveau is niet uitwisselbaar met de eventgebonden burden.
+- **Alle definities van de hypoxic burden naast elkaar** in `hypoxic_burden_variants`:
+  `azarbarzin`, `percentile`, `oximetry`, `oximetry_3pct`.
+- **ΔHR** (`ancillary.compute_event_delta_hr`, Azarbarzin 2021): hoogste puls na het event in
+  een patiënt-eigen venster min laagste puls tijdens het event. Uitvoer `delta_hr` en
+  `heart_rate.summary.event_delta_hr_bpm`. Naast, niet in plaats van, de hartslagstijging
+  volgens Huang 2026. De vensterconstructie is een reconstructie.
+- **Endotype-aanwijzingen** (`beyond_ahi.compute_endotype_clues`, `endotype_clue_rows`):
+  de score van Edwards voor een lage arousaldrempel (gevalideerd) en beschrijvende getallen
+  voor loop gain, collapsibiliteit en spierrespons (zonder score), plus eventduur per type en
+  stadium. Uitvoer `endotype_clues`.
+- **Arousal burden** (`beyond_ahi.compute_arousal_burden`, Shahrbabaki 2021): cumulatieve
+  arousalduur als percentage van de slaaptijd. Uitvoer `arousal_burden` en
+  `arousal.summary.arousal_burden_pct`.
+- **Ernstfiguur** (`phenotype_plot.plot_severity_map`, vraagt matplotlib): één studie in het
+  vlak AHI × hypoxic burden tegen een referentiepopulatie.
+- **Ventilatory burden: bron rechtgezet.** De maat is van Parekh e.a. (AJRCCM 2023); de
+  docstring schreef ze aan een andere groep toe. Onze berekening is niet het gepubliceerde
+  algoritme: `ventilation.VB_METHOD`, `VB_NORMATIVE_MAX_APPLIES = False` en
+  `respiratory.summary.ventilatory_burden_method` zeggen dat nu. Het getal zelf is ongewijzigd.
+
+Nog niet geleverd: YASAFlaskified leest deze velden niet.
 
 ## Gerepareerd
 

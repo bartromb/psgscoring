@@ -20,6 +20,7 @@ run_pneumo_analysis
 """
 
 from __future__ import annotations
+import copy
 import logging
 import os
 import re
@@ -35,17 +36,21 @@ from .indices import per_hour, tst_hours
 from .respiratory import (
     detect_respiratory_events, reinstate_rule1a_arousal_hypopneas, _compute_summary,
 )
-from .spo2 import analyze_spo2, compute_hypoxic_burden
+from .spo2 import (
+    analyze_spo2, compute_hypoxic_burden, compute_hypoxic_burden_oximetry,
+)
+from .beyond_ahi import compute_arousal_burden, compute_endotype_clues
 from .spo2 import index_denominator_from_profile as spo2_index_denominator_from_profile
 from .indices import index_denominator_from_profile
 from .signal_quality import THERMISTOR_BAND_POWER_DEAD
 from .ancillary import (
     csr_period_rectified_from_profile,
     analyze_position, analyze_heart_rate, analyze_snore, detect_cheyne_stokes,
+    compute_event_delta_hr,
     compute_event_hr_surge,
 )
 from .plm import EVENT_LIST_CAP, analyze_plm, plm_resp_exclusion_from_profile
-from .ventilation import compute_ventilatory_burden
+from .ventilation import VB_METHOD, compute_ventilatory_burden
 
 # Arousal & RERA detection — in-package as of v0.8.0 (ported from YASAFlaskified).
 # Kept behind a guard so a broken optional dep (e.g. lightgbm) never aborts scoring.
@@ -1655,20 +1660,50 @@ def run_pneumo_analysis(
                 compute_ventilatory_burden(
                     _vb_fn, sf_ref,
                     output["respiratory"].get("_breaths", []), hypno))
+            output["respiratory"]["summary"]["ventilatory_burden_method"] = (
+                VB_METHOD)
         except Exception as e:  # noqa: BLE001 — VB failure must not abort scoring
             logger.warning("[pneumo] ventilatory burden failed: %s", e)
 
-    # ── Step 10: Hypoxic burden (Azarbarzin et al., AJRCCM 2019) ──────────
+    # ── Step 10: Hypoxic burden (Azarbarzin et al., Eur Heart J 2019) ─────
+    _hb_percentile = _hb_azarbarzin = None
     if spo2_data is not None and output["respiratory"].get("success"):
         try:
             resp_events = output["respiratory"].get("events", [])
-            hb = compute_hypoxic_burden(
+            _hb_percentile = compute_hypoxic_burden(
                 spo2_data, sf_spo2, resp_events, hypno,
                 local_baseline_only=bool(
                     profile.get("HYPOXIC_BURDEN_LOCAL_BASELINE", False)),
                 cap_at_next_event=bool(
                     profile.get("HYPOXIC_BURDEN_CAP_AT_NEXT_EVENT", False)),
             )
+            _hb_aza_fout = None
+            try:
+                _hb_azarbarzin = compute_hypoxic_burden(
+                    spo2_data, sf_spo2, resp_events, hypno,
+                    baseline_method="azarbarzin", window_method="flanking")
+                if _hb_azarbarzin.get("error"):
+                    _hb_aza_fout = str(_hb_azarbarzin["error"])
+                    _hb_azarbarzin = None
+            except Exception as e:  # noqa: BLE001
+                _hb_aza_fout = str(e)
+                _hb_azarbarzin = None
+                logger.warning("Hypoxic burden (azarbarzin) failed: %s", e)
+            # Welke van de twee het GERAPPORTEERDE getal is, bepaalt het
+            # profiel (hypoxic_burden_method; klinische profielen sinds
+            # 29-11-2026 "azarbarzin", de bevroren profielen "percentile").
+            _hb_method = str(profile.get("HYPOXIC_BURDEN_METHOD", "percentile"))
+            if _hb_method not in ("percentile", "azarbarzin"):
+                raise ValueError(f"HYPOXIC_BURDEN_METHOD={_hb_method!r}")
+            # Mislukt de gepubliceerde definitie, dan blijft er een getal: de
+            # eigen methode, met haar eigen label en de reden van de terugval.
+            if _hb_method == "azarbarzin" and _hb_azarbarzin is not None:
+                hb = copy.deepcopy(_hb_azarbarzin)
+            else:
+                hb = copy.deepcopy(_hb_percentile)
+                if _hb_method == "azarbarzin":
+                    hb["fallback_reason"] = (
+                        f"gepubliceerde definitie mislukt: {_hb_aza_fout}")
             output["hypoxic_burden"] = hb
             if output.get("spo2", {}).get("summary"):
                 output["spo2"]["summary"]["hypoxic_burden"] = hb.get("hypoxic_burden")
@@ -1682,6 +1717,10 @@ def run_pneumo_analysis(
                 # gepubliceerde afkapwaarden gelden alleen voor "azarbarzin".
                 output["spo2"]["summary"]["hypoxic_burden_method"] = (
                     hb.get("baseline_method"))
+                # De reden van een leeg getal (plafond) hoort bij het getal.
+                if hb.get("hypoxic_burden_unreliable"):
+                    output["spo2"]["summary"]["hypoxic_burden_unreliable"] = (
+                        hb["hypoxic_burden_unreliable"])
             logger.info("[pneumo 10/10] Hypoxic burden: %.1f %%·min/h (%d events)",
                         hb.get("hypoxic_burden") or 0, hb.get("n_events_with_burden", 0))
         except Exception as e:
@@ -1712,6 +1751,64 @@ def run_pneumo_analysis(
     except Exception as e:  # noqa: BLE001 — rapportmaat, nooit blokkerend
         logger.warning("HR surge failed: %s", e)
         output["hr_surge"] = {"hr_surge_mean_bpm": None, "error": str(e)}
+
+    # ── Step 10c: alle definities van de hypoxic burden naast elkaar; het
+    # gerapporteerde getal is er één van (zie stap 10).
+    #   - "azarbarzin": de gepubliceerde eventgebonden definitie; alleen
+    #     daarvoor gelden de gepubliceerde afkapwaarden.
+    #   - "percentile": de eigen methode van de bibliotheek.
+    #   - "oximetry" (desaturaties >= 2 %, de gepubliceerde drempel) en
+    #     "oximetry_3pct": uit de oximetrie alleen (Esmaeili 2023),
+    #     onafhankelijk van de respiratoire scoring.
+    # Rapportmaten; falen mag de scoring nooit afbreken.
+    _hb_var: dict = {}
+    if spo2_data is not None:
+        try:
+            _hb_var["oximetry"] = compute_hypoxic_burden_oximetry(
+                spo2_data, sf_spo2, hypno)
+            _hb_var["oximetry_3pct"] = compute_hypoxic_burden_oximetry(
+                spo2_data, sf_spo2, hypno, drop_pct=3.0)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("Hypoxic burden (oximetry) failed: %s", e)
+            _hb_var["oximetry"] = {"hypoxic_burden": None, "error": str(e)}
+        if _hb_percentile is not None:
+            _hb_var["percentile"] = _hb_percentile
+        if _hb_azarbarzin is not None:
+            _hb_var["azarbarzin"] = _hb_azarbarzin
+    output["hypoxic_burden_variants"] = _hb_var
+
+    # ── Step 10d: ΔHR volgens Azarbarzin (AJRCCM 2021), naast de
+    # hartslagstijging van stap 10b: hoogste puls na het event in een
+    # patiënt-eigen venster min laagste puls tijdens het event.
+    try:
+        dh = compute_event_delta_hr(
+            hr_data, sf_hr,
+            (output["respiratory"].get("events", [])
+             if output["respiratory"].get("success") else []),
+            hypno, source=_hr_source)
+        output["delta_hr"] = dh
+        _hr_blok = output.get("heart_rate") or {}
+        if (dh.get("delta_hr_mean_bpm") is not None and _hr_blok.get("success")
+                and isinstance(_hr_blok.get("summary"), dict)):
+            _hr_blok["summary"]["event_delta_hr_bpm"] = dh["delta_hr_mean_bpm"]
+            _hr_blok["summary"]["event_delta_hr_method"] = dh.get("method")
+            _hr_blok["summary"]["event_delta_hr_n"] = dh.get("n_events_valid")
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Delta HR failed: %s", e)
+        output["delta_hr"] = {"delta_hr_mean_bpm": None, "error": str(e)}
+
+    # ── Step 10e: arousal burden (Shahrbabaki, Eur Heart J 2021) ───────────
+    try:
+        _ar = output.get("arousal") or {}
+        output["arousal_burden"] = compute_arousal_burden(
+            _ar.get("events") if _ar.get("success") else None, hypno)
+        if (output["arousal_burden"].get("arousal_burden_pct") is not None
+                and isinstance(_ar.get("summary"), dict)):
+            _ar["summary"]["arousal_burden_pct"] = output[
+                "arousal_burden"]["arousal_burden_pct"]
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Arousal burden failed: %s", e)
+        output["arousal_burden"] = {"arousal_burden_pct": None, "error": str(e)}
 
     # ── Step 11: Post-processing — central/mixed refinement ───────────────
     if output["respiratory"].get("success"):
@@ -1896,6 +1993,18 @@ def run_pneumo_analysis(
     _cap_plm_event_list(output, _plm_event_cap(profile))  # payloadgrens, NA A3
     _flag_apneas_at_cap(output, profile)               # A4: possible long-central-apnea truncation
     _mark_hypoventilation_not_assessed(output)         # A6: explicit scope statement
+
+    # ── Step 13: endotype-aanwijzingen (output-additive) ───────────────────
+    # Als laatste: leest de samenvatting, de fenotypevlaggen en het
+    # Cheyne-Stokes-blok. Schrijft niets terug. De fracties komen uit DEZELFDE
+    # tellingen als ahi_total (bij een profiel zonder
+    # summary_after_reclassification zijn dat de tellingen van vóór stap 11);
+    # de eventduur komt uit de definitieve eventlijst.
+    try:
+        output["endotype_clues"] = compute_endotype_clues(output, hypno)
+    except Exception as e:  # noqa: BLE001 — rapportmaat, nooit blokkerend
+        logger.warning("Endotype clues failed: %s", e)
+        output["endotype_clues"] = {"reason": str(e)}
 
     logger.info("Pneumo analysis complete.")
     return output

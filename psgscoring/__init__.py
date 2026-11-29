@@ -19,6 +19,7 @@ classify     – apnea-type classification (obstructive / central / mixed)
 spo2         – SpO2 coupling (Rule 1A), full SpO2 analysis, hypoxic burden
 plm          – PLM detection (AASM)
 ancillary    – position, heart rate, snore, Cheyne-Stokes
+beyond_ahi   – endotype clues (Edwards score), arousal burden
 respiratory  – apnea/hypopnea detection, Rule 1B, summary statistics
 ecg_effort   – ECG-derived effort (TECG, spectral classifier) for central/obstructive differentiation
 arousal      – EEG arousal & RERA detection + respiratory-arousal coupling (multi-derivation-ready)
@@ -85,12 +86,19 @@ from .arousal import (
     run_arousal_respiratory_analysis,
 )
 from .ventilation import compute_ventilatory_burden
-from .spo2 import analyze_spo2, compute_hypoxic_burden, detect_desaturations, get_desaturation
+from .spo2 import (
+    analyze_spo2, compute_hypoxic_burden, compute_hypoxic_burden_oximetry,
+    detect_desaturations, get_desaturation,
+)
+from .beyond_ahi import (
+    compute_arousal_burden, compute_endotype_clues, endotype_clue_rows,
+)
 from .plm import analyze_plm
 from .polygraphy import polygraphy_hypnogram, polygraphy_hypnogram_from_raw
 from .ancillary import (
     analyze_position,
     analyze_heart_rate,
+    compute_event_delta_hr,
     compute_event_hr_surge,
     analyze_snore,
     detect_cheyne_stokes,
@@ -154,6 +162,11 @@ __all__ = [
     # SpO2
     "analyze_spo2",
     "compute_hypoxic_burden",
+    "compute_hypoxic_burden_oximetry",
+    "compute_arousal_burden",
+    "compute_endotype_clues",
+    "endotype_clue_rows",
+    "compute_event_delta_hr",
     "detect_desaturations",
     "get_desaturation",
     # PLM

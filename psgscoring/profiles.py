@@ -2228,6 +2228,27 @@ class PostProcessingRules:
     Legacy-sleutel `SPO2_INDEX_DENOMINATOR`; lezer `spo2.index_denominator_from_profile`.
     """
 
+    hypoxic_burden_method: str = "percentile"
+    """Welke definitie het GERAPPORTEERDE hypoxic-burden-getal oplevert
+    (`results["hypoxic_burden"]`, `spo2.summary.hypoxic_burden`).
+
+    `"percentile"`: de eigen methode van de bibliotheek (basislijn = P90 van de
+    120 s vóór het event, met het nachtplafond; integratie tot herstel). Gedrag
+    tot 29-11-2026. `"azarbarzin"`: de gepubliceerde definitie (Azarbarzin e.a.,
+    Eur Heart J 2019): venster uit de op het eventeinde gesynchroniseerde
+    gemiddelde SpO2-kromme, basislijn = hoogste SpO2 in de 100 s vóór het
+    eventeinde.
+
+    **Beslissing Bart 29-11-2026**: op alle profielen behalve de twee bevroren
+    reproductieprofielen staat dit veld op `"azarbarzin"`. Aanleiding: het
+    eigen getal lag op 9 van 11 MESA-nachten boven de gepubliceerde variant,
+    vaak rond het dubbele, en is niet te vergelijken met gepubliceerde grenzen
+    (`docs/voorbij_de_ahi_20261129.md`, `docs/hypoxic_burden_bevinding.md`).
+    De andere definities blijven in `results["hypoxic_burden_variants"]` staan.
+    `mesa_shhs` en `chicago_1999` blijven op `"percentile"` (reproductie).
+    Legacy-sleutel `HYPOXIC_BURDEN_METHOD`.
+    """
+
     index_denominator: str = "artifact_free_sleep"
     """Noemer van de AHI-familie (`respiratory._compute_summary`: AHI, OAHI,
     REM/NREM-AHI, indices per type), van de RERA-index/RDI en van de PLM-index.
@@ -2531,6 +2552,7 @@ _aasm_v3_rec = Profile(
         # Noemer = volle slaaptijd op de klinische profielen (02-11-2026,
         # zie PostProcessingRules.index_denominator).
         index_denominator="sleep",
+        hypoxic_burden_method="azarbarzin",
         spo2_index_denominator="sleep",
         ancillary_tst_excludes_artifacts=False,
         summary_after_reclassification=True,
@@ -2582,6 +2604,7 @@ _aasm_v3_breath = Profile(
         # Noemer = volle slaaptijd op de klinische profielen (02-11-2026,
         # zie PostProcessingRules.index_denominator).
         index_denominator="sleep",
+        hypoxic_burden_method="azarbarzin",
         spo2_index_denominator="sleep",
         ancillary_tst_excludes_artifacts=False,
         hypopnea_detector="breath_graded",
@@ -2699,6 +2722,7 @@ _aasm_v3_prob = Profile(
         # Noemer = volle slaaptijd, zoals op alle niet-bevroren profielen
         # (02-11-2026, zie PostProcessingRules.index_denominator).
         index_denominator="sleep",
+        hypoxic_burden_method="azarbarzin",
         spo2_index_denominator="sleep",
         ancillary_tst_excludes_artifacts=False,
         hypopnea_detector="breath_graded",
@@ -2785,6 +2809,7 @@ _aasm_v2_rec = Profile(
         # Noemer = volle slaaptijd op de klinische profielen (02-11-2026,
         # zie PostProcessingRules.index_denominator).
         index_denominator="sleep",
+        hypoxic_burden_method="azarbarzin",
         spo2_index_denominator="sleep",
         ancillary_tst_excludes_artifacts=False,
         # Ritmiek-as UIT: historisch/regulatoir dan wel bevroren.
@@ -2842,6 +2867,7 @@ _aasm_v1_rec = Profile(
         # Noemer = volle slaaptijd op de klinische profielen (02-11-2026,
         # zie PostProcessingRules.index_denominator).
         index_denominator="sleep",
+        hypoxic_burden_method="azarbarzin",
         spo2_index_denominator="sleep",
         ancillary_tst_excludes_artifacts=False,
         # Ritmiek-as UIT: historisch/regulatoir dan wel bevroren.
@@ -2902,6 +2928,7 @@ _cms_medicare = Profile(
         # Noemer = volle slaaptijd op de klinische profielen (02-11-2026,
         # zie PostProcessingRules.index_denominator).
         index_denominator="sleep",
+        hypoxic_burden_method="azarbarzin",
         spo2_index_denominator="sleep",
         ancillary_tst_excludes_artifacts=False,
         # Ritmiek-as UIT: historisch/regulatoir dan wel bevroren.
@@ -3247,6 +3274,7 @@ _aasm_v3_dual = Profile(
         # Noemer = volle slaaptijd op de klinische profielen (02-11-2026,
         # zie PostProcessingRules.index_denominator).
         index_denominator="sleep",
+        hypoxic_burden_method="azarbarzin",
         spo2_index_denominator="sleep",
         ancillary_tst_excludes_artifacts=False,
         # Beide sensoren gebruiken, niet kiezen. Zie dual_sensor_apnea.
@@ -3313,6 +3341,7 @@ _aasm_v3_fusion = Profile(
         # Noemer = volle slaaptijd, zoals op alle niet-bevroren profielen
         # (02-11-2026, zie PostProcessingRules.index_denominator).
         index_denominator="sleep",
+        hypoxic_burden_method="azarbarzin",
         spo2_index_denominator="sleep",
         ancillary_tst_excludes_artifacts=False,
         dual_sensor_apnea=True,
@@ -3517,6 +3546,7 @@ _aasm_v3_pressure = Profile(
         # Noemer = volle slaaptijd op de klinische profielen (02-11-2026,
         # zie PostProcessingRules.index_denominator).
         index_denominator="sleep",
+        hypoxic_burden_method="azarbarzin",
         spo2_index_denominator="sleep",
         ancillary_tst_excludes_artifacts=False,
         # Apneudetectie ongewijzigd t.o.v. aasm_v3_rec — enkelsensor.
@@ -3564,6 +3594,7 @@ _aasm_v3_strict = Profile(
         # Noemer = volle slaaptijd, zoals op alle niet-bevroren profielen
         # (02-11-2026, zie PostProcessingRules.index_denominator).
         index_denominator="sleep",
+        hypoxic_burden_method="azarbarzin",
         spo2_index_denominator="sleep",
         ancillary_tst_excludes_artifacts=False,
         stability_filter_enabled=True,
@@ -3619,6 +3650,7 @@ _aasm_v3_sensitive = Profile(
         # Noemer = volle slaaptijd, zoals op alle niet-bevroren profielen
         # (02-11-2026, zie PostProcessingRules.index_denominator).
         index_denominator="sleep",
+        hypoxic_burden_method="azarbarzin",
         spo2_index_denominator="sleep",
         ancillary_tst_excludes_artifacts=False,
         stability_filter_enabled=True,
@@ -3712,6 +3744,7 @@ _aasm_v3_amplitude = Profile(
         # Volgt het anker aasm_v3_rec: noemer = volle slaaptijd (02-11-2026),
         # anders meet de as ook de noemer in plaats van alleen de eigen knop.
         index_denominator="sleep",
+        hypoxic_burden_method="azarbarzin",
         spo2_index_denominator="sleep",
         ancillary_tst_excludes_artifacts=False,
         summary_after_reclassification=True,
@@ -3765,6 +3798,7 @@ _aasm_v3_pair_scalefree = Profile(
         # Volgt het anker aasm_v3_rec: noemer = volle slaaptijd (02-11-2026),
         # anders meet de as ook de noemer in plaats van alleen de eigen knop.
         index_denominator="sleep",
+        hypoxic_burden_method="azarbarzin",
         spo2_index_denominator="sleep",
         ancillary_tst_excludes_artifacts=False,
         summary_after_reclassification=True,
@@ -3798,6 +3832,7 @@ _aasm_v3_env_chunked = Profile(
         # Volgt het anker aasm_v3_rec: noemer = volle slaaptijd (02-11-2026),
         # anders meet de as ook de noemer in plaats van alleen de eigen knop.
         index_denominator="sleep",
+        hypoxic_burden_method="azarbarzin",
         spo2_index_denominator="sleep",
         ancillary_tst_excludes_artifacts=False,
         summary_after_reclassification=True,
@@ -3827,6 +3862,7 @@ _aasm_v3_env_rectify = Profile(
         # Volgt het anker aasm_v3_rec: noemer = volle slaaptijd (02-11-2026),
         # anders meet de as ook de noemer in plaats van alleen de eigen knop.
         index_denominator="sleep",
+        hypoxic_burden_method="azarbarzin",
         spo2_index_denominator="sleep",
         ancillary_tst_excludes_artifacts=False,
         summary_after_reclassification=True,
@@ -3859,6 +3895,7 @@ _aasm_v3_env_breath = Profile(
         # Volgt het anker aasm_v3_rec: noemer = volle slaaptijd (02-11-2026),
         # anders meet de as ook de noemer in plaats van alleen de eigen knop.
         index_denominator="sleep",
+        hypoxic_burden_method="azarbarzin",
         spo2_index_denominator="sleep",
         ancillary_tst_excludes_artifacts=False,
         summary_after_reclassification=True,
@@ -3890,6 +3927,7 @@ _aasm_v3_env_decimated = Profile(
         # Volgt het anker aasm_v3_rec: noemer = volle slaaptijd (02-11-2026),
         # anders meet de as ook de noemer in plaats van alleen de eigen knop.
         index_denominator="sleep",
+        hypoxic_burden_method="azarbarzin",
         spo2_index_denominator="sleep",
         ancillary_tst_excludes_artifacts=False,
         summary_after_reclassification=True,
