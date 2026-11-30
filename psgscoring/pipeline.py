@@ -1717,7 +1717,10 @@ def run_pneumo_analysis(
                 # gepubliceerde afkapwaarden gelden alleen voor "azarbarzin".
                 output["spo2"]["summary"]["hypoxic_burden_method"] = (
                     hb.get("baseline_method"))
-                # De reden van een leeg getal (plafond) hoort bij het getal.
+                # De reden van een leeg getal (signaaltoets) hoort bij het
+                # getal, net als het aandeel onbruikbare SpO2 waarop ze steunt.
+                output["spo2"]["summary"]["hypoxic_burden_spo2_bad_fraction"] = (
+                    hb.get("spo2_bad_fraction"))
                 if hb.get("hypoxic_burden_unreliable"):
                     output["spo2"]["summary"]["hypoxic_burden_unreliable"] = (
                         hb["hypoxic_burden_unreliable"])

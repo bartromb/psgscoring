@@ -52,7 +52,8 @@ is niet gelezen, alleen het abstract):
   keer telt;
 - het venster dekt minstens de hele gedetecteerde desaturatie;
 - basislijn = hoogste SpO2 in de 100 s vóór het dal;
-- hetzelfde plausibiliteitsplafond (150 %·min/u) als de eventgebonden burden.
+- dezelfde signaaltoets als de eventgebonden burden (sinds 0.40.1; tot 0.40.0 een
+  vast plafond van 150 %·min/u, zie `hypoxic_burden_signaaltoets_20261130.md`).
 
 **Het niveau is niet uitwisselbaar.** De drempel van 2 % vindt veel meer
 desaturaties dan er events gescoord worden. De waarde van de oximetrieversie

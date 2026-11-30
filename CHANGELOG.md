@@ -1,3 +1,59 @@
+# v0.40.1 — 2026-11-30 — hypoxic burden: het vaste plafond van 150 is vervangen door een signaaltoets; ernstfiguur met logaritmische assen
+
+## Gewijzigd — wanneer de hypoxic burden geen getal krijgt
+
+Volledige meting en beperkingen: `docs/hypoxic_burden_signaaltoets_20261130.md`.
+
+- **Het plafond van 150 %·min/u is weg** (`HYPOXIC_BURDEN_MAX_PLAUSIBLE` bestaat niet meer). Op
+  306 diagnostische PSG's van de eigen kliniek hield het het getal tegen bij 34 van de 101
+  nachten met een AHI van 30 of meer; bij 31 daarvan was hoogstens 10 % van de slaaptijd
+  onbruikbaar, en het weglaten van de onbruikbare seconden veranderde het getal niet
+  (verhouding 0,91 tot 1,04). Omgekeerd liet het negen nachten met meer dan 10 % onbruikbaar
+  signaal door.
+- **Nieuw: een signaaltoets.** `spo2_bad_signal_fraction(spo2, sf, hypno)` geeft het aandeel van
+  de slaaptijd waarin de SpO2 (mediaan per seconde) buiten 50–100 % ligt of ontbreekt, met 5 s
+  marge rond elke rand van een uitval. Boven `HYPOXIC_BURDEN_MAX_BAD_FRACTION` (0,10) is
+  `hypoxic_burden` `None`, met het getal in `hypoxic_burden_raw` en de reden in
+  `hypoxic_burden_unreliable`. Geldt voor `compute_hypoxic_burden` (beide basislijnmethodes) en
+  `compute_hypoxic_burden_oximetry`.
+- **Wat verandert in de uitvoer:** `hypoxic_burden`, `hypoxic_burden_variants[*]` en
+  `spo2.summary.hypoxic_burden` krijgen een getal boven 150 waar het signaal bruikbaar is, en
+  worden `None` onder 150 waar het dat niet is. Op het kliniekcohort: 12 nachten zonder getal
+  in plaats van 34 (gemeten met de bibliotheekfunctie op de opnames zelf). Nieuwe velden
+  `spo2_bad_fraction` (zodra een burden berekend is) en
+  `spo2.summary.hypoxic_burden_spo2_bad_fraction`. De tekst van `hypoxic_burden_unreliable` is
+  anders. Geen AHI, ODI of event verandert. Golden 9/9 en de bevroren profielsnapshots
+  ongewijzigd.
+- **Hersteld:** `compute_hypoxic_burden_oximetry` gaf 0,0 terug als er geen desaturaties
+  gevonden werden, ook wanneer driekwart van de nacht geen signaal had. Dat pad loopt nu door
+  dezelfde toets.
+- **Beperkingen.** De toets ziet geen ruis die binnen 50–100 % blijft; de opname die het
+  plafond motiveerde (26-08, burden 243 op een ruizige SAO2) is niet opnieuw getoetst en heeft
+  nu geen vangnet. Een sprongtoets is gemeten en niet opgenomen: ze veranderde geen enkele
+  beslissing en de sprongen zitten in de zwaarste nachten. De grens van 10 % is op hetzelfde
+  cohort gekozen (één oximetertype) en niet op andere data bevestigd. Van de 12 tegengehouden
+  nachten zijn er 3 waar het getal op de gebruikte wankelheidsmaat niet afwijkt.
+- Tests: `tests/test_hypoxic_burden_guard.py` herschreven (19 tests; de tests op het nieuwe
+  gedrag faalden op de code van 0.40.0), drie oudere tests aangepast. Onafhankelijk nagekeken;
+  de bevindingen (het nulpad van de oximetrie, een falende toets die de burden meenam, de
+  bewoording van de reden, ongedekte grens en marge) zijn verwerkt.
+
+## Toegevoegd — ernstfiguur met logaritmische assen
+
+- `plot_severity_map(..., scale="log", labels=None, decimal=",")`. Op lineaire assen ligt de
+  helft van een kliniekcohort in de hoek linksonder. `scale="log"` zet beide assen logaritmisch
+  (ondergrens 1, met een tik "< 1"); `labels` laat de aanroeper de vier klassenamen en
+  astitels leveren (voor vertaalde verslagen). Standaard blijft `scale="linear"`: bestaande
+  aanroepen geven dezelfde figuur. Een onbekende `scale` of een ander aantal klassen dan vier
+  geeft een ValueError.
+
+## Documentatie
+
+- README: de twee F1-waarden van hetzelfde profiel op PSG-IPA komen uit verschillende runs
+  (mediaan tegenover gemiddelde) en staan nu zo benoemd; de U-Net-rij op PSG-IPA meldt dat de
+  set al bij de ontwikkeling gebruikt was; MESA n = 140 heet niet langer een verse steekproef;
+  omvang en modulelijst bijgewerkt.
+
 # v0.40.0 — 2026-11-29 — rapportmaten voorbij de AHI (oximetrie-burden, ΔHR, endotype-aanwijzingen, arousal burden); het rapportgetal van de hypoxic burden volgt de gepubliceerde definitie; codelezing 10-11: vier bevindingen gerepareerd; drie velden default uit (ademteugmasker 2x, sensoruitval)
 
 Aanleiding: een volledige lezing van de bibliotheek (alle modules en tests). Elke reparatie

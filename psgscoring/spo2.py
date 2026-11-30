@@ -156,14 +156,118 @@ def get_desaturation(
 # ---------------------------------------------------------------------------
 # Hypoxic burden  (Azarbarzin et al., Eur Heart J 2019; AJRCCM 2023)
 #
-# PLAUSIBILITEITSPLAFOND. In gepubliceerde cohorten ligt de burden bij ernstige
-# OSA zelden boven 100 %·min/u; boven 150 meet je het signaal en niet de
-# patiënt. Op de Thaise casus van 26-08-2026 gaf een gelijkspanning-gekoppelde,
-# ruizige SAO2 een burden van **243** -- een getal dat als meting leest terwijl
-# het een artefact is, en dat in een klinisch rapport erger is dan een
-# ontbrekende waarde. Boven het plafond rapporteren we daarom de REDEN in
-# plaats van het getal, in dezelfde stijl als de HR-plausibiliteitsvoetnoot.
-HYPOXIC_BURDEN_MAX_PLAUSIBLE = 150.0
+# SIGNAALTOETS. Een burden op een onbruikbare oximeter is geen meting, en een
+# getal dat als meting leest terwijl het een artefact is, is in een klinisch
+# rapport erger dan een ontbrekende waarde. Tot 0.40.0 hield een vast plafond
+# van 150 %·min/u zulke getallen tegen (aanleiding: een gelijkspanning-
+# gekoppelde, ruizige SAO2 gaf op 26-08-2026 een burden van 243). Op 307
+# diagnostische PSG's van de eigen kliniek (29/30-11-2026) verborg dat plafond
+# het getal bij 34 van de 101 nachten met AHI >= 30; bij 31 van die 34 was
+# hoogstens 10 % van de slaaptijd onbruikbaar, en het getal veranderde niet
+# toen de verdachte seconden (uitval én sprongen) werden weggelaten
+# (verhouding 0,91 tot 1,04).
+# Omgekeerd liet het plafond negen nachten door met meer dan 10 % onbruikbaar
+# signaal. Het toetste de grootte van het getal, niet het signaal.
+#
+# De regel toetst nu het signaal zelf: het aandeel van de slaaptijd waarin de
+# SpO2 (op 1 Hz) buiten 50-100 % ligt of ontbreekt, met 5 s marge rond elke
+# rand van een uitval. Boven 10 % rapporteren we de REDEN in plaats van het
+# getal. De grens is op hetzelfde cohort gekozen (12 van 306 nachten erboven)
+# en niet op andere data bevestigd; de casus van 26-08 is er niet opnieuw op
+# getoetst.
+#
+# GEEN sprongtoets. De meting telde ook sprongen van meer dan 4 procentpunt
+# per seconde, maar die veranderden geen enkele beslissing (dezelfde 12
+# nachten met en zonder), en een oximeter die zijn waarde om de paar seconden
+# ververst geeft bij een snelle resaturatie echte stappen van die grootte. Ruis
+# die binnen 50-100 % blijft ziet deze toets dus niet.
+# Zie docs/hypoxic_burden_signaaltoets_20261130.md.
+HYPOXIC_BURDEN_MAX_BAD_FRACTION = 0.10
+SPO2_BAD_MARGIN_S = 5
+
+
+def spo2_bad_signal_fraction(spo2_data, sf_spo2, hypno) -> float | None:
+    """Aandeel van de slaaptijd met een onbruikbare SpO2 (0-1).
+
+    Onbruikbaar is een seconde waarin de mediaan buiten 50-100 % ligt of
+    ontbreekt, of die binnen ``SPO2_BAD_MARGIN_S`` van de rand van een uitval
+    ligt. Alles op 1 Hz, zodat het aandeel niet van de bemonstering van het
+    bestand afhangt. Stappen binnen het bereik tellen niet mee.
+
+    ``None`` zonder signaal, zonder geldige bemonstering of zonder slaap.
+    """
+    if spo2_data is None or sf_spo2 is None or sf_spo2 <= 0:
+        return None
+    x = np.asarray(spo2_data, dtype=float)
+    if x.size == 0:
+        return None
+    sf = float(sf_spo2)
+    if abs(sf - 1.0) < 1e-9:
+        x1 = x
+    elif sf > 1.0:
+        n1 = int(len(x) / sf)
+        if n1 == 0:
+            return None
+        if abs(sf - round(sf)) < 1e-9:
+            k = int(round(sf))
+            blok = x[:n1 * k].reshape(n1, k)
+        else:
+            idx = (np.arange(n1)[:, None] * sf
+                   + np.arange(int(sf))[None, :]).astype(int)
+            blok = x[np.minimum(idx, len(x) - 1)]
+        leeg = np.all(np.isnan(blok), axis=1)
+        x1 = np.full(n1, np.nan)
+        if not leeg.all():
+            x1[~leeg] = np.nanmedian(blok[~leeg], axis=1)
+    else:
+        # Trager dan 1 Hz: elke seconde krijgt de waarde van het sample dat op
+        # dat ogenblik geldt (ook als 1/sf geen geheel getal is).
+        n1 = int(len(x) / sf)
+        x1 = x[np.minimum((np.arange(n1) * sf).astype(int), len(x) - 1)]
+    slaap = build_sleep_mask(hypno, 1.0, len(x1)) if hypno is not None else (
+        np.ones(len(x1), dtype=bool))
+    n_slaap = int(np.sum(slaap))
+    if n_slaap == 0:
+        return None
+    with np.errstate(invalid="ignore"):
+        oor = np.isnan(x1) | (x1 < 50) | (x1 > 100)
+    vorige_oor = np.concatenate(([oor[0]], oor[:-1]))
+    slecht = oor.copy()
+    kern = np.flatnonzero(oor != vorige_oor)
+    if len(kern):
+        m = SPO2_BAD_MARGIN_S
+        merk = np.zeros(len(x1) + 1, dtype=int)
+        np.add.at(merk, np.maximum(kern - m, 0), 1)
+        np.add.at(merk, np.minimum(kern + m + 1, len(x1)), -1)
+        slecht |= np.cumsum(merk[:-1]) > 0
+    return float(np.sum(slecht & slaap) / n_slaap)
+
+
+def _apply_signal_gate(result: dict, burden, spo2_data, sf_spo2, hypno) -> None:
+    """Zet het getal of de reden in ``result`` volgens de signaaltoets."""
+    try:
+        frac = spo2_bad_signal_fraction(spo2_data, sf_spo2, hypno)
+    except Exception as e:  # noqa: BLE001 — de toets mag de maat niet breken
+        logger.warning("[spo2] signaaltoets mislukt, burden zonder toets: %s", e)
+        frac = None
+    result["spo2_bad_fraction"] = safe_r(frac, 4) if frac is not None else None
+    if (burden is not None and frac is not None
+            and frac > HYPOXIC_BURDEN_MAX_BAD_FRACTION):
+        # Het getal blijft beschikbaar voor wie het wil narekenen, maar de
+        # hoofdwaarde wordt None: een rapport dat een getal toont, nodigt uit
+        # tot een klinische conclusie over een oximeter die niet meewerkte.
+        result["hypoxic_burden"] = None
+        result["hypoxic_burden_raw"] = burden
+        result["hypoxic_burden_unreliable"] = (
+            f"{frac * 100:.1f} % van de slaaptijd heeft geen bruikbare SpO2 "
+            f"(buiten bereik of ontbrekend; grens "
+            f"{HYPOXIC_BURDEN_MAX_BAD_FRACTION * 100:.0f} %) — de burden van "
+            f"{burden:.0f} %·min/u is op dit signaal niet betrouwbaar")
+        logger.warning("[spo2] hypoxic burden %.0f niet gerapporteerd: %.0f %% "
+                       "van de slaaptijd zonder bruikbare SpO2",
+                       burden, frac * 100)
+    else:
+        result["hypoxic_burden"] = burden
 # ---------------------------------------------------------------------------
 
 def _ensemble_search_window(
@@ -606,21 +710,7 @@ def compute_hypoxic_burden(
         burden_pct_min_h = (total_area / 60.0) / tst_h if tst_h > 0 else 0.0
 
         _burden = safe_r(burden_pct_min_h, 2)
-        if _burden is not None and _burden > HYPOXIC_BURDEN_MAX_PLAUSIBLE:
-            # Het getal blijft beschikbaar voor wie het wil narekenen, maar de
-            # hoofdwaarde wordt None: een rapport dat 243 toont, nodigt uit tot
-            # een klinische conclusie over een oximeter die niet meewerkte.
-            result["hypoxic_burden"] = None
-            result["hypoxic_burden_raw"] = _burden
-            result["hypoxic_burden_unreliable"] = (
-                f"burden {_burden:.0f} %·min/u ligt boven het plausibele "
-                f"maximum van {HYPOXIC_BURDEN_MAX_PLAUSIBLE:.0f} — dit meet de "
-                "signaalkwaliteit van de oximeter, niet de patiënt")
-            logger.warning("[spo2] hypoxic burden %.0f boven plafond %.0f — "
-                           "als onbetrouwbaar gerapporteerd",
-                           _burden, HYPOXIC_BURDEN_MAX_PLAUSIBLE)
-        else:
-            result["hypoxic_burden"] = _burden
+        _apply_signal_gate(result, _burden, spo2_data, sf_spo2, hypno)
         result["total_area_pct_s"] = safe_r(total_area, 1)
         result["n_events_with_burden"] = n_burden
         result["mean_event_burden"] = (
@@ -953,7 +1043,7 @@ def compute_hypoxic_burden_oximetry(
         daarom ook uit op 3 %;
       - bij minder dan drie desaturaties of een ontaard venster geldt een vast
         venster van −30 tot +30 s (``window_source`` = "fallback");
-      - hetzelfde plausibiliteitsplafond als de eventgebonden burden.
+      - dezelfde signaaltoets als de eventgebonden burden (``spo2_bad_fraction``).
 
     Geen referentiewaarde: de gepubliceerde afkapwaarden (kwintielen in MrOS
     en SHHS) gelden voor de eventgebonden definitie.
@@ -1019,7 +1109,7 @@ def compute_hypoxic_burden_oximetry(
         nadirs = sorted(nadirs)
         result["n_desaturations"] = len(nadirs)
         if not nadirs:
-            result["hypoxic_burden"] = 0.0
+            _apply_signal_gate(result, 0.0, spo2_data, sf_spo2, hypno)
             return result
 
         # ── Patiënt-eigen venster uit de op het dal gesynchroniseerde krommen ──
@@ -1094,14 +1184,7 @@ def compute_hypoxic_burden_oximetry(
         burden = safe_r((total / 60.0) / tst_h, 2)
         result["total_area_pct_s"] = safe_r(total, 1)
         result["n_windows_clipped"] = n_clipped
-        if burden is not None and burden > HYPOXIC_BURDEN_MAX_PLAUSIBLE:
-            result["hypoxic_burden_raw"] = burden
-            result["hypoxic_burden_unreliable"] = (
-                f"burden {burden:.0f} %·min/u ligt boven het plausibele "
-                f"maximum van {HYPOXIC_BURDEN_MAX_PLAUSIBLE:.0f} — dit meet de "
-                "signaalkwaliteit van de oximeter, niet de patiënt")
-        else:
-            result["hypoxic_burden"] = burden
+        _apply_signal_gate(result, burden, spo2_data, sf_spo2, hypno)
     except Exception as e:  # noqa: BLE001 — rapportmaat, nooit blokkerend
         result["error"] = str(e)
         result["reason"] = "berekening mislukt"

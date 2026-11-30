@@ -148,15 +148,15 @@ def test_no_oximetry_gives_a_reason_not_a_number():
     assert r["reason"]
 
 
-def test_an_implausible_burden_is_reported_as_unreliable():
-    """Zelfde plafond als de eventgebonden burden: boven 150 meet je de
-    oximeter."""
+def test_a_heavy_night_on_a_clean_signal_is_reported():
+    """Het vaste plafond van 150 hield dit getal tegen; de toets kijkt nu naar
+    het signaal en niet naar de grootte van het getal."""
     dicht = list(range(100, 7100, 45))
     r = compute_hypoxic_burden_oximetry(_spo2(dicht, depth=30.0, half_s=20), SF,
                                         HYPNO)
-    assert r["hypoxic_burden"] is None
-    assert r["hypoxic_burden_raw"] > 150
-    assert r["hypoxic_burden_unreliable"]
+    assert r["hypoxic_burden"] > 150
+    assert "hypoxic_burden_unreliable" not in r
+    assert r["spo2_bad_fraction"] == 0.0
 
 
 # ── 1b. Eventgebonden burden: het venster bij dicht opeenvolgende events ────
@@ -549,6 +549,65 @@ def test_severity_map_without_a_burden_draws_nothing_and_says_why():
         plot_severity_map(22.0, None)
 
 
+def test_severity_map_log_scale_keeps_the_mild_range_readable():
+    """Kliniekwolk 30-11-2026 (n = 305): burden tot 783 %·min/u perst op
+    lineaire assen alles onder AHI 30 in de hoek. Op logaritmische assen
+    krijgt elke AHI-klasse ruimte; nulwaarden komen op de ondergrens."""
+    pytest.importorskip("matplotlib")
+    import matplotlib
+    matplotlib.use("Agg")
+    from psgscoring.phenotype_plot import plot_severity_map, LOG_FLOOR
+
+    ref = [(0.0, 0.0), (3.0, 2.0), (12.0, 15.0), (40.0, 90.0), (96.0, 783.0)]
+    fig = plot_severity_map(0.4, 0.0, reference=ref, scale="log")
+    ax = fig.axes[0]
+    assert ax.get_xscale() == "log" and ax.get_yscale() == "log"
+    studie = next(c for c in ax.collections if len(c.get_offsets()) == 1)
+    assert tuple(studie.get_offsets()[0]) == (LOG_FLOOR, LOG_FLOOR)
+    wolk = next(c for c in ax.collections if len(c.get_offsets()) == 5)
+    assert float(np.min(wolk.get_offsets())) == LOG_FLOOR
+    # de milde klasse (5-15) beslaat een zichtbaar deel van de as
+    inv = ax.transAxes.inverted()
+    x5 = inv.transform(ax.transData.transform((5.0, 1.0)))[0]
+    x15 = inv.transform(ax.transData.transform((15.0, 1.0)))[0]
+    assert x15 - x5 > 0.15
+    # het bijschrift toont de echte waarde, niet de ondergrens
+    tekst = " ".join(t.get_text() for t in ax.texts)
+    assert "0,4" in tekst and "burden 0,0" in tekst
+    # de ondergrens staat als "<" op de as, niet als een meetwaarde
+    assert any(l.get_text().startswith("<") for l in ax.get_xticklabels())
+
+
+def test_severity_map_takes_its_wording_from_the_caller():
+    """Het verslag bestaat in vier talen; de figuur mag geen Nederlands
+    opdringen. Ontbrekende sleutels vallen terug op de standaardtekst."""
+    pytest.importorskip("matplotlib")
+    import matplotlib
+    matplotlib.use("Agg")
+    from psgscoring.phenotype_plot import plot_severity_map
+    fig = plot_severity_map(
+        22.0, 61.5, reference=[(10.0, 12.0)], scale="log", decimal=".",
+        labels={"x": "AHI (events per hour of sleep)",
+                "classes": ("none", "mild", "moderate", "severe"),
+                "annotation": "AHI {ahi}/h\nburden {burden}"})
+    ax = fig.axes[0]
+    assert ax.get_xlabel() == "AHI (events per hour of sleep)"
+    assert "Hypoxic burden" in ax.get_ylabel()          # standaardtekst
+    tekst = [t.get_text() for t in ax.texts]
+    assert {"none", "mild", "moderate", "severe"} <= set(tekst)
+    assert "AHI 22.0/h\nburden 61.5" in tekst
+    assert not any("matig" in x or "," in x for x in tekst)
+
+
+def test_severity_map_rejects_an_unknown_scale():
+    pytest.importorskip("matplotlib")
+    import matplotlib
+    matplotlib.use("Agg")
+    from psgscoring.phenotype_plot import plot_severity_map
+    with pytest.raises(ValueError, match="scale"):
+        plot_severity_map(10.0, 10.0, scale="sqrt")
+
+
 # ── 7. De pipeline draagt de blokken ─────────────────────────────────────────
 
 mne = pytest.importorskip("mne")
@@ -939,16 +998,17 @@ def test_a_failing_published_burden_falls_back_to_the_library_method(monkeypatch
     assert "boom" in o["hypoxic_burden"]["fallback_reason"]
 
 
-def test_the_reason_for_an_implausible_burden_reaches_the_summary(monkeypatch):
+def test_the_reason_for_an_unreliable_burden_reaches_the_summary(monkeypatch):
     import psgscoring
     from psgscoring import spo2 as sp
-    monkeypatch.setattr(sp, "HYPOXIC_BURDEN_MAX_PLAUSIBLE", 1.0)
+    monkeypatch.setattr(sp, "HYPOXIC_BURDEN_MAX_BAD_FRACTION", -1.0)
     raw, cmap = _raw()
     o = psgscoring.run_pneumo_analysis(raw, hypno=PHYPNO, channel_map=cmap,
                                        scoring_profile="aasm_v3_breath")
     ss = o["spo2"]["summary"]
     assert ss["hypoxic_burden"] is None
     assert ss["hypoxic_burden_unreliable"]
+    assert ss["hypoxic_burden_spo2_bad_fraction"] == 0.0
 
 
 def test_the_reported_block_is_not_the_same_object_as_its_variant(out):

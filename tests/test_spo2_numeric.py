@@ -92,7 +92,12 @@ def test_hypoxic_burden_tst_excludes_invalid_spo2():
     # 60 s of in-sleep sensor dropout (SpO2 = 0 → invalid), no events there
     spo2_drop = spo2.copy()
     spo2_drop[200:260] = 0.0
-    hb_drop = compute_hypoxic_burden(spo2_drop, sf, events, hyp)["hypoxic_burden"]
+    r_drop = compute_hypoxic_burden(spo2_drop, sf, events, hyp)
+    # 60 s uitval op een opname van 600 s is meer dan 10 %: sinds 0.40.1 houdt
+    # de signaaltoets het rapportgetal dan tegen. Deze test gaat over de noemer,
+    # dus hij leest de ruwe waarde.
+    assert r_drop["hypoxic_burden"] is None
+    hb_drop = r_drop["hypoxic_burden_raw"]
     # numerator identical (no event in the dropout); TST 600 s → 540 s → HB×600/540
     assert hb_drop == pytest.approx(hb_base * 600 / 540, abs=0.3)
     assert hb_drop > hb_base

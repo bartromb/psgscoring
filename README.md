@@ -106,7 +106,7 @@ The stability guarantee lives in the **profiles**, not in the version number:
   it, and is pinned by a test.
 
 If you need scored values to stay identical across time — for a study, a
-regulatory submission, or a paper — **pin the version** (`psgscoring==0.40.0`)
+regulatory submission, or a paper — **pin the version** (`psgscoring==0.40.1`)
 and record which profile you used. Do not rely on a profile name alone.
 
 ## Installation
@@ -215,7 +215,11 @@ Scope is hypopneas only; apneas keep the existing detector.
 
 **Status — clinical since v0.35.0, through `aasm_v3_breath_dual`.** On PSG-IPA
 (5 recordings, 12 scorers) the median event-F1 rises 0.343 → 0.434 and mean
-|ΔAHI| against the scorer median falls **1.84 → 0.29**. On MESA n = 140
+|ΔAHI| against the scorer median falls **1.84 → 0.29**. (0.343 is the median
+over the five recordings; the mean in that run is 0.460. The envelope table
+further down anchors the same profile at 0.462 — a separate harness run with
+its own aggregation, bias +1.69 instead of +1.77/h. PSG-IPA figures are
+harness-sensitive: compare within one table, not across the two.) On MESA n = 140
 (pre-registered, nothing tuned on it) it beats the rule cascade on event-F1 by
 +0.08 at the same strictness (0.521 vs 0.441) with a comparable bias (−5.66 vs
 −5.08/h). Read profile comparisons per AHI tertile: the graded detector gains
@@ -351,7 +355,7 @@ measured:
 |---|---|---|---|---|---|
 | SHHS1 (fresh, never seen) | 150 | 0.543 | **0.676** | 134/147 | 2·10⁻²² |
 | MESA validation split | 76 | 0.556 | **0.687** | 72/76 | 1·10⁻¹³ |
-| PSG-IPA (12 scorers) | 5 | — | **0.745** | 5/5 | — |
+| PSG-IPA (scorer 1, pooled; set already used during development) | 5 | 0.555 | **0.745** | 5/5 | — |
 
 Pooled F1 on fresh SHHS1 nights sits at the human ceiling; the event count ratio
 is 0.85 at the shipped threshold 0.35 and count-neutral at 0.25.
@@ -512,7 +516,8 @@ a median ΔF1 of **+0.029** (95/150 recordings, p = 6.8·10⁻⁸); the probabil
 variant by +0.036 (p = 1.4·10⁻⁹).
 
 The table above is at strictness 0.50 under 0.17.0. **MESA n = 140 under 0.34.2
-(pre-registered, 2026-10-08)**, same reference, different fresh sample:
+(pre-registered, 2026-10-08)**, same reference, on 140 nights of the same n = 150 sample (the ten
+calibration nights removed) — not a fresh draw:
 
 | profile | strictness | median F1 | bias (/h) | MAE (/h) | severity correct |
 |---|---|---|---|---|---|
@@ -529,7 +534,10 @@ and **0.679 for arousals**. The ceiling is not a constant: it runs from 0.948
 on the severe recording to 0.553 on the mildest, so a detector's F1 on a cohort
 says little until the cohort's own ceiling is next to it. On PSG-IPA the
 breath-graded detector's 0.434 is 65 % of that cohort's respiratory ceiling,
-and the U-Net arousal detector's 0.745 is above the arousal one; the MESA
+and the U-Net arousal detector's 0.745 is numerically above the arousal one —
+but that figure is pooled against scorer 1 on a set already used during
+development, while the ceiling is scorer-against-scorer on another export, so
+the two are not like-for-like and this is a confirmation, not evidence; the MESA
 figures have no measured ceiling, because the NSRR reference is a single
 scoring.
 
@@ -636,9 +644,9 @@ per idea evaluated, including the ones rejected.
 
 ## Architecture
 
-~22,000 lines across 26 submodules, 2,179 unit tests (CI: Python 3.9–3.12):
+~28,000 lines across 27 modules and a `compare` subpackage, 2,197 unit tests (CI: Python 3.9–3.12):
 
-`constants` · `utils` · `signal` · `breath` · `breath_scoring` · `classify` · `spo2` · `plm` · `ancillary` · `arousal` · `arousal_unet` · `agreement` · `respiratory` · `indices` · `ventilation` · `pipeline` · `ml_classifier` · `profiles` · `postprocess` · `signal_quality` · `signal_quality_channels` · `split_night` · `ecg_effort` · `_types`
+`_types` · `agreement` · `ancillary` · `arousal` · `arousal_unet` · `beyond_ahi` · `breath` · `breath_scoring` · `classify` · `constants` · `ecg_effort` · `indices` · `ml_classifier` · `phenotype_plot` · `pipeline` · `plm` · `polygraphy` · `postprocess` · `profiles` · `respiratory` · `signal` · `signal_quality` · `signal_quality_channels` · `split_night` · `spo2` · `utils` · `ventilation` · `compare.caisr_reader` · `compare.domino_reader`
 
 Behaviour is pinned by a golden-output harness (`PSGSCORING_GOLDEN=1`) that
 scores fixed synthetic recordings and compares a digest. Every release runs it
