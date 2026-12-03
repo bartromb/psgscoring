@@ -170,8 +170,8 @@ def get_desaturation(
 # signaal. Het toetste de grootte van het getal, niet het signaal.
 #
 # De regel toetst nu het signaal zelf: het aandeel van de slaaptijd waarin de
-# SpO2 (op 1 Hz) buiten 50-100 % ligt of ontbreekt, met 5 s marge rond elke
-# rand van een uitval. Boven 10 % rapporteren we de REDEN in plaats van het
+# SpO2 (op 1 Hz) buiten 50-100 % ligt of ontbreekt, met 5 s marge vóór en 6 s
+# na elke uitval (de achterrand is het eerste goede sample). Boven 10 % rapporteren we de REDEN in plaats van het
 # getal. De grens is op hetzelfde cohort gekozen (12 van 306 nachten erboven)
 # en niet op andere data bevestigd; de casus van 26-08 is er niet opnieuw op
 # getoetst.

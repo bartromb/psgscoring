@@ -98,7 +98,9 @@ De verkennende meting telde ook sprongen. Ze zitten niet in de regel:
 ## De regel
 
 Onbruikbaar is een seconde waarin de SpO2 (mediaan per seconde) buiten 50–100 % ligt
-of ontbreekt, met 5 s marge rond elke rand van een uitval.
+of ontbreekt, met 5 s marge vóór en 6 s na elke uitval (de achterrand is het eerste goede
+sample, en de marge loopt van 5 s ervoor tot 5 s erna; een uitval van L seconden telt dus
+als L + 11 slechte seconden).
 
 `spo2_bad_signal_fraction(spo2, sf, hypno)` geeft het aandeel van de slaaptijd. Boven
 `HYPOXIC_BURDEN_MAX_BAD_FRACTION` (0,10) wordt `hypoxic_burden` `None`, staat het getal
