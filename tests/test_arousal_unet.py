@@ -121,7 +121,10 @@ def test_run_arousal_analysis_falls_back_without_eog(caplog):
             resp_events=[], hypno=hypno, emg_data=emg, eog_data=None,
             arousal_detector="unet_v1", lgbm=False)
     assert out["success"]
-    assert out["summary"]["detector"] == "lgbm"
+    # lgbm=False: de classifier draaide niet, dus scoorden de regels. Tot de
+    # codelezing van 11-12-2026 stond hier "lgbm" voor een detector die niet
+    # gedraaid had.
+    assert out["summary"]["detector"] == "rules"
     assert "EOG" in out["summary"]["unet_fallback_reason"]
     assert "terugval op lgbm" in caplog.text
 

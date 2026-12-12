@@ -85,6 +85,10 @@ def test_de_pijplijn_geeft_de_noemer_van_het_profiel_door():
     uit = psgscoring.run_pneumo_analysis(
         raw, hypno=hypno, scoring_profile="aasm_v3_rec",
         artifact_epochs=list(range(10, 50)),
+        # Een arousalbron, anders is de RDI per deel None (`rera_measured`
+        # False sinds de codelezing van 11-12-2026) en valt er geen noemer
+        # aan af te lezen.
+        arousal_events=[{"onset_s": 15.0, "duration_s": 5.0}],
         split_night="manual", split_night_breakpoint_s=BREUK)
     nacht = uit["respiratory"]["summary"]["index_denominator_h"]
     split = uit["split_night"]

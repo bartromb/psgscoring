@@ -180,8 +180,13 @@ def test_the_recompute_does_not_drop_the_keys_that_step_9b_added(clinical_run):
     """Dezelfde val als in v0.7.4: een kale vervanging gooide RERA/RDI weg.
     Daarom mergen we in plaats van te vervangen."""
     s = clinical_run["respiratory"]["summary"]
-    for key in ("rdi", "rera_index", "n_rera"):
-        assert s.get(key) is not None, f"{key} verdwenen na de herberekening"
+    # Zonder arousalbron zijn rdi/rera_index sinds de codelezing van
+    # 11-12-2026 None (`rera_measured` False); de SLEUTELS horen er te staan.
+    for key in ("rdi", "rera_index", "n_rera", "rera_measured"):
+        assert key in s, f"{key} verdwenen na de herberekening"
+    assert s["n_rera"] is not None
+    if s["rera_measured"]:
+        assert s["rdi"] is not None and s["rera_index"] is not None
 
 
 def test_every_selectable_profile_reports_the_final_events():

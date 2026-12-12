@@ -55,7 +55,12 @@ def analyze_position(
                 pos_data, position_code_map, position_unit_scale)
         if pos_mapped is None:
             # v0.8.12: auto-map raw ADC/voltage to 0-4 codes
-            pos_mapped, pos_method = _map_position_signal(pos_data)
+            # De eenheidsschaal geldt ook zonder codetabel (codelezing
+            # 11-12-2026): ze werd alleen aan `_map_with_code_table` gegeven.
+            _ps = float(position_unit_scale or 1.0)
+            pos_mapped, pos_method = _map_position_signal(
+                np.asarray(pos_data, dtype=float) * _ps if _ps != 1.0
+                else pos_data)
         pos_per_epoch = [_modal_position(pos_mapped, ep, sf) for ep in range(n_epochs)]
 
         pos_names = {0: "Prone", 1: "Left", 2: "Supine", 3: "Right", 4: "Upright"}
@@ -249,18 +254,33 @@ def _map_position_signal(pos_data: np.ndarray) -> tuple[np.ndarray, str]:
     methode eerlijk dat het een rangorde-gok is (``"levels"``/``"percentile"``)
     en niet de codering van het apparaat (``"coded"``).
     """
-    rounded = np.round(pos_data).astype(int)
-    unique_vals = np.unique(rounded)
-
-    # Already coded 0-4 → use as-is
-    if len(unique_vals) <= 6 and np.all((unique_vals >= 0) & (unique_vals <= 5)):
-        return np.clip(rounded, 0, 4), "coded"
-
+    pos_data = np.asarray(pos_data, dtype=float)
     valid = pos_data[~np.isnan(pos_data)]
     if len(valid) == 0:
         return np.zeros(len(pos_data), dtype=int), "empty"
 
+    _heeft_nan = len(valid) != len(pos_data)
+    rounded = np.round(np.nan_to_num(pos_data, nan=0.0)).astype(int)
+    unique_vals = np.unique(np.round(valid).astype(int))
     niveaus = _position_levels(valid)
+
+    # Already coded 0-4 → use as-is. Alles tussen 0 en 5 heette "coded", ook
+    # waar afronden de houdingen samenvoegt: een kanaal in mV (MNE levert
+    # 0,001–0,004) werd 100 % Prone, analoge niveaus 0,5/1,5/2,5/3,5 vielen
+    # door bankiersafronding op elkaar. De toets is daarom of afronden de
+    # GEMETEN niveaus heel laat: geen niveaus die op één code samenvallen, en
+    # geen niveau op een halve waarde. Ruis en een vaste offset rond gehele
+    # codes blijven "coded", zoals voorheen. Een kanaal met NaN nam deze tak
+    # nooit (NaN rondde af tot een waarde buiten 0–5) en doet dat nog niet:
+    # NaN is geen buikligging.
+    if (not _heeft_nan and len(unique_vals) <= 6
+            and np.all((unique_vals >= 0) & (unique_vals <= 5))):
+        _ingeklapt = bool(niveaus) and len(niveaus) > len(unique_vals)
+        _halve = bool(niveaus) and any(
+            abs((v % 1.0) - 0.5) < 0.1 for v in niveaus)
+        if not (_ingeklapt or _halve):
+            return np.clip(rounded, 0, 4), "coded"
+
     if niveaus:
         # Rangorde op WAARDE, niet op duur. Elk niveau krijgt het volgende
         # codenummer; een nacht met drie houdingen krijgt er drie, geen vijf.

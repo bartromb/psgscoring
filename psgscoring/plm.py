@@ -29,6 +29,8 @@ from .constants import EPOCH_LEN_S
 from .indices import per_hour
 from .utils import is_sleep, safe_r, to_microvolts
 
+logger = logging.getLogger("psgscoring.plm")
+
 # AASM thresholds
 LM_MIN_DUR_S       = 0.5
 LM_MAX_DUR_S       = 10.0
@@ -137,6 +139,34 @@ def analyze_plm(
             result["error"] = "No leg-EMG channels available"
             return result
 
+        # Eén NaN in het beenkanaal gaf PLMI 0,0 "normal" (codelezing
+        # 11-12-2026): filtfilt maakt er een volledig NaN-signaal van.
+        from .utils import repair_nonfinite
+        _n_nf = 0
+        _weg: list = []
+        for _naam, _leg in (("links", leg_l), ("rechts", leg_r)):
+            if _leg is None:
+                continue
+            _fixed, _n, _ok = repair_nonfinite(_leg)
+            if not _ok:
+                # Dit been valt weg; het andere telt gewoon door.
+                _weg.append(_naam)
+                _fixed = None
+                logger.warning("[plm] beenkanaal %s voor meer dan de helft "
+                               "niet-eindig (%d samples); niet gebruikt", _naam, _n)
+            else:
+                _n_nf += _n
+            if _naam == "links":
+                leg_l = _fixed
+            else:
+                leg_r = _fixed
+        if leg_l is None and leg_r is None:
+            result["error"] = ("beenkanaal (" + ", ".join(_weg) + ") is voor meer "
+                               "dan de helft niet-eindig; geen meting")
+            return result
+        if _n_nf:
+            logger.warning("[plm] %d niet-eindige samples lineair overbrugd", _n_nf)
+
         lms_l = (_detect_lm_channel(leg_l, sf, unit=leg_unit,
                                     time_base_fix=time_base_fix,
                                   offset_aasm=offset_aasm)
@@ -233,6 +263,11 @@ def analyze_plm(
             "plm_index":         plmi,
             "plm_severity":      _classify_plmi(plmi),
             "total_sleep_h":     safe_r(total_sleep_h),
+            # Waarmee geschaald is ("V"/"mV"/"uV", of "auto" = amplitudegok)
+            # en hoeveel niet-eindige samples er overbrugd zijn.
+            "leg_unit":          leg_unit,
+            "n_nonfinite_samples": _n_nf,
+            "legs_dropped_nonfinite": list(_weg),
         }
         result["success"] = True
 

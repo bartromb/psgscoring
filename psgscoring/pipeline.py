@@ -246,6 +246,49 @@ def run_pneumo_analysis(
     _env_fs     = profile.get("ENVELOPE_FS", None)
     _denoise    = bool(profile.get("FLOW_WAVELET_DENOISE", False))
 
+    # ── Hypnogramlengte tegen signaalduur (codelezing 11-12-2026) ──
+    # De noemer van elke index komt uit het hypnogram, de events uit het
+    # signaal. Een hypnogram van 360 epochs op 90 minuten signaal halveerde de
+    # AHI zonder één melding. Eén epoch verschil is afronding; daarboven wordt
+    # het overschot afgekapt (er is geen signaal bij) en het tekort gemeld.
+    _hyp_check: dict = {"mismatch": False, "truncated": False}
+    try:
+        _dur_s = float(raw.n_times) / float(raw.info["sfreq"])
+        _n_sig = int(np.ceil(_dur_s / 30.0 - 1e-9))
+        _n_giv = len(hypno) if hypno is not None else 0
+        _hyp_check.update({
+            "n_epochs_given": _n_giv, "n_epochs_signal": _n_sig,
+            "signal_duration_s": round(_dur_s, 1),
+            "unscored_signal_min": round(max(0.0, _dur_s - _n_giv * 30.0) / 60.0, 1),
+        })
+        if not _n_giv:
+            _hyp_check["mismatch"] = _n_sig > 0
+        elif abs(_n_giv - _n_sig) > 1:
+            _hyp_check["mismatch"] = True
+            if _n_giv > _n_sig:
+                hypno = list(hypno)[:_n_sig]
+                _hyp_check["truncated"] = True
+                if artifact_epochs is not None:
+                    artifact_epochs = [
+                        e for e in artifact_epochs
+                        if not (isinstance(e, (int, np.integer)) and e >= _n_sig)]
+                if arousal_events:
+                    # Arousals voorbij het signaaleinde horen bij het
+                    # afgekapte stuk; ze bleven anders in de teller staan
+                    # boven een gehalveerde noemer.
+                    _n_ar = len(arousal_events)
+                    arousal_events = [
+                        a for a in arousal_events
+                        if float(a.get("onset_s", 0.0) or 0.0) < _dur_s]
+                    _hyp_check["n_arousal_events_dropped"] = _n_ar - len(arousal_events)
+            logger.warning(
+                "[pneumo] hypnogram telt %d epochs, het signaal %d (%.0f s)%s",
+                _n_giv, _n_sig, _dur_s,
+                "; overschot afgekapt" if _hyp_check["truncated"]
+                else "; het einde van de opname is niet gescoord")
+    except Exception as e:  # noqa: BLE001 — een controle laat de run niet vallen
+        _hyp_check["error"] = str(e)
+
     ch = channel_map_from_user(channel_map, raw.ch_names)
     # Natieve frequentie per kanaal, uit de EDF-kop waar die er is. MNE
     # bemonstert op naar de hoogste, dus `get()` hieronder geeft terecht
@@ -296,10 +339,30 @@ def run_pneumo_analysis(
             return raw.get_data(picks=[name])[0], raw.info["sfreq"]
         return None, None
 
+    output["meta"]["hypnogram_check"] = _hyp_check
+
     # ── Flow channels ──────────────────────────────────────────────────────
     flow_data,          sf_flow  = get("flow")
     flow_pressure_data, sf_fp    = get("flow_pressure")
     flow_therm_data,    sf_ft    = get("flow_thermistor")
+
+    # Niet-eindige samples één keer overbruggen, vóór ELKE afnemer van flow
+    # (detectie, intervalsweep, anker-basislijn, CSR). Een kanaal dat voor
+    # meer dan de helft niet-eindig is blijft staan: de detectie weigert het
+    # dan luid in plaats van een nul te rapporteren.
+    from .utils import nonfinite_gap_epochs as _nf_gap_epochs
+    from .utils import repair_nonfinite as _repair_nf
+    # Lange gaten vóór het overbruggen vastleggen (zie NONFINITE_GAP_MIN_S).
+    _nf_gaps = {
+        "flow": _nf_gap_epochs(flow_data, sf_flow),
+        "flow_pressure": _nf_gap_epochs(flow_pressure_data, sf_fp),
+        "flow_thermistor": _nf_gap_epochs(flow_therm_data, sf_ft),
+    }
+    _nf_flow: dict = {}
+    flow_data, _nf_flow["flow"], _ = _repair_nf(flow_data)
+    flow_pressure_data, _nf_flow["flow_pressure"], _ = _repair_nf(flow_pressure_data)
+    flow_therm_data, _nf_flow["flow_thermistor"], _ = _repair_nf(flow_therm_data)
+    _nf_flow = {k: v for k, v in _nf_flow.items() if v}
 
     apnea_flow, hypop_flow, sf_apnea, sf_hypop = _resolve_flow_channels(
         flow_data, sf_flow,
@@ -316,16 +379,53 @@ def run_pneumo_analysis(
             profile.get("THERMISTOR_BAND_POWER_ANTIALIAS", True)),
     )
 
+    # De helper herbindt bij een afkeuring alleen zijn EIGEN
+    # `flow_therm_data`; hier bleef het ruwe kanaal staan en de tweede
+    # sensorpas hieronder gebruikte het gewoon (codelezing 11-12-2026: 90
+    # `thermistor_only`-apneus op een thermistor zonder ademsignaal, AHI 60
+    # tegen 0 op de neusdruk, met `thermistor_rejected` in dezelfde uitvoer).
+    _therm_rejected = (output["meta"].get("flow_channels") or {}).get(
+        "thermistor_rejected")
+    if _therm_rejected:
+        flow_therm_data, sf_ft = None, None
+
+    # Alleen de kanalen die werkelijk gescoord worden tellen: een afgekeurde
+    # thermistor vol NaN hoort geen epochs van de neusdruk uit te sluiten.
+    _nf_used = [k for k, d in (("flow_pressure", flow_pressure_data),
+                               ("flow_thermistor", flow_therm_data))
+                if d is not None]
+    if flow_data is not None and (not _nf_used or apnea_flow is flow_data
+                                  or hypop_flow is flow_data):
+        _nf_used.append("flow")
+    _nf_flow = {k: v for k, v in _nf_flow.items() if k in _nf_used}
+    _gap_eps: set = set()
+    for _k in _nf_used:
+        _gap_eps |= _nf_gaps[_k][0]
+    if _gap_eps:
+        artifact_epochs = sorted(set(artifact_epochs or []) | _gap_eps)
+        if _den_mode == "artifact_free_sleep":
+            _den_art = artifact_epochs
+        logger.warning("[pneumo] %d epochs met een flowgat (niet-eindig, ≥ 3 s) "
+                       "als artefact uitgesloten", len(_gap_eps))
+    output["meta"]["input_checks"] = {
+        "flow_nonfinite_by_channel": dict(_nf_flow),
+        "flow_longest_nonfinite_run_s": max(
+            [_nf_gaps[_k][1] for _k in _nf_used] or [0.0]),
+        "n_flow_gap_epochs_excluded": len(_gap_eps),
+    }
+
     # Dual-sensor gevraagd maar niet uitvoerbaar: terugvallen op een sensor en
     # dat vastleggen, zodat het rapport het kan melden in plaats van stil een
     # ander algoritme te draaien dan de gebruiker koos.
     if profile.get("DUAL_SENSOR_APNEA", False) and (
             flow_therm_data is None or flow_pressure_data is None):
-        _only = (ch.get("flow_pressure") or ch.get("flow_thermistor")
+        _only = (output["meta"].get("channels_used", ch).get("flow_pressure")
+                 or output["meta"].get("channels_used", ch).get("flow_thermistor")
                  or ch.get("flow") or "—")
         output["meta"]["dual_sensor_fallback"] = {
             "requested": True, "performed": False, "channel": _only,
-            "reason": "single_flow_channel",
+            "reason": ("thermistor_rejected" if _therm_rejected
+                       else "single_flow_channel"),
         }
         logger.warning("[pneumo] dual-sensor gevraagd maar er is maar een "
                        "flowkanaal (%s); teruggevallen op een sensor", _only)
@@ -365,6 +465,20 @@ def run_pneumo_analysis(
     pulse_data,   sf_pulse = get("pulse")
     pleth_data,   sf_pleth = get("pleth")
     pos_data,     sf_pos   = get("position")
+    # Het houdingskanaal terug naar recordercodes voor de houdingsANALYSE
+    # (nachttabel en split-night). De schaal is het omgekeerde van de factor
+    # die MNE werkelijk toepaste, niet een lezing van de eenheidstekst: MNE
+    # rekent alleen om bij exact `uV`/`µV`/`mV`, en `_orig_units` kan `UV`
+    # (niet omgerekend) niet van `uV` onderscheiden.
+    #
+    # De respiratoire detectie krijgt bewust het RUWE kanaal, zoals altijd.
+    # Daar ziet `detect_position_changes` op een mV-kanaal nul wissels en
+    # blijft de basislijnreset uit; dat rechtzetten verandert de detectie op
+    # zulke nachten en hoort dus eerst gemeten (codelezing 11-12-2026, C7).
+    _pos_factor = _mne_unit_factor(raw, ch.get("position"))
+    _pos_scale = (1.0 / _pos_factor if _pos_factor in (1e-6, 1e-3) else 1.0)
+    pos_codes = (pos_data * _pos_scale
+                 if pos_data is not None and _pos_scale != 1.0 else pos_data)
     snore_data,   sf_snore = get("snore")
     leg_l_data,   sf_leg   = get("leg_l")
     leg_r_data,   _        = get("leg_r")
@@ -548,6 +662,17 @@ def run_pneumo_analysis(
             "error":   "No flow channel found",
             "events":  [], "summary": {},
         }
+    if _nf_flow and isinstance(resp, dict):
+        # De pijplijn overbrugde de niet-eindige samples al vóór de detectie;
+        # die zag er dus nul. Het aantal hoort toch in de uitslag.
+        _ic = resp.setdefault("input_checks", {})
+        _ic["flow_nonfinite_samples"] = max(
+            int(_ic.get("flow_nonfinite_samples") or 0), max(_nf_flow.values()))
+        _ic.setdefault("flow_nonfinite_repaired", True)
+        _ic["nonfinite_by_channel"] = dict(_nf_flow)
+        _ic["flow_longest_nonfinite_run_s"] = output["meta"]["input_checks"][
+            "flow_longest_nonfinite_run_s"]
+        _ic["n_flow_gap_epochs_excluded"] = len(_gap_eps)
     # ── Tweede sensorpas: apneus op het ANDERE flowkanaal ────────────────
     # Kiezen tussen thermistor en neusdruk is een valse keuze. De neusdruk
     # mist mondademhaling, de thermistor is te traag voor korte events. Dit
@@ -581,6 +706,13 @@ def run_pneumo_analysis(
             )
         except Exception as e:  # noqa: BLE001 — nooit de hele run laten vallen
             logger.warning("[pneumo] tweede sensorpas mislukt: %s", e)
+            _second = {"success": False, "error": str(e)}
+        if not _second.get("success"):
+            # `performed` stond bij een mislukte pas nog op True.
+            output["meta"]["dual_sensor_fallback"] = {
+                "requested": True, "performed": False, "channel": None,
+                "reason": "second_pass_failed: " + str(_second.get("error")),
+            }
             _second = None
 
     if _second is not None and _second.get("success"):
@@ -743,9 +875,15 @@ def run_pneumo_analysis(
                     continue
                 _profile_results[_pname] = _alt_resp.get("summary", {})
 
-        _ahi_strict    = _profile_results.get("strict", {}).get("ahi_total", 0)
-        _ahi_standard  = _profile_results.get("standard", {}).get("ahi_total", 0)
-        _ahi_sensitive = _profile_results.get("sensitive", {}).get("ahi_total", 0)
+        # Een arm zonder AHI (geen noemer, of een lege samenvatting) is geen
+        # arm met AHI 0,0: buiten het interval, met reden.
+        for _pname in _all_profiles:
+            if (_pname not in _failed_arms and _profile_results.get(
+                    _pname, {}).get("ahi_total") is None):
+                _failed_arms[_pname] = "geen AHI (geen noemer of lege samenvatting)"
+        _ahi_strict    = _profile_results.get("strict", {}).get("ahi_total")
+        _ahi_standard  = _profile_results.get("standard", {}).get("ahi_total")
+        _ahi_sensitive = _profile_results.get("sensitive", {}).get("ahi_total")
         if _failed_arms:
             # Interval, ernst en robuustheid alleen over de armen die liepen.
             _ok = {k: v for k, v in (("strict", _ahi_strict),
@@ -1277,10 +1415,13 @@ def run_pneumo_analysis(
         # geraakt en worden altijd gehonoreerd: wie ze expliciet meegeeft,
         # vraagt erom. Dit is het pad dat cms_arousal in de golden dekt.
         arousals = list(_ar_block.get("events") or [])
+        _rera_measured = True
     elif _arousal_limb_wired(profile):
         arousals = list(_ar_block.get("events") or [])
+        _rera_measured = bool(_ar_block.get("success"))
     else:
         arousals = []
+        _rera_measured = False
     # Rule 1B reinstates arousal-coupled hypopneas that lacked a qualifying
     # desaturation. Profiles that score hypopneas on desaturation ONLY (no
     # arousal qualifier) — cms_medicare, aasm_v1_rec (DESAT_OR_AROUSAL=False) —
@@ -1503,13 +1644,12 @@ def run_pneumo_analysis(
                      if profile.get("INDICES_ON_FINAL_EVENT_LIST", True)
                      else _resp_events_for_arousal)
     logger.info("[pneumo 8c/11] Position analysis...")
-    _pos_units = (getattr(raw, "_orig_units", {}) or {}).get(ch.get("position") or "", "")
-    _pos_scale = {"mv": 1e3, "uv": 1e6, "µv": 1e6}.get(str(_pos_units).lower(), 1.0)
+    # `pos_codes` is bij het inlezen al naar recordercodes geschaald.
     output["position"] = (
         _run_step("position", lambda: analyze_position(
-            pos_data, sf_pos, hypno, _final_events,
+            pos_codes, sf_pos, hypno, _final_events,
             position_code_map=position_code_map,
-            position_unit_scale=_pos_scale))
+            position_unit_scale=1.0))
         if pos_data is not None
         else {"success": False, "error": "No position channel", "summary": {}}
     )
@@ -1538,6 +1678,8 @@ def run_pneumo_analysis(
             # na _compute_arousal_etiology().
             event_list_cap=None,
             offset_aasm=_plm_offset_aasm(profile),
+            leg_unit=_leg_unit(raw, [ch.get("leg_l"), ch.get("leg_r"),
+                                     ch.get("leg")]),
             bilateral_window_s=_plm_bilateral_window_s(profile),
             resp_exclusion=plm_resp_exclusion_from_profile(profile),
         ))
@@ -1639,6 +1781,7 @@ def run_pneumo_analysis(
 
     logger.info("[pneumo 9b/11] RERA and RDI computation...")
     _compute_rera_rdi(output, hypno, arousals, _den_art,
+                      rera_measured=_rera_measured,
                       arousal_window_s=float(
                           profile.get("RERA_AROUSAL_WINDOW_S", 15.0)),
                       rem_alias_excludes_uncertain=bool(
@@ -1823,7 +1966,9 @@ def run_pneumo_analysis(
                 thorax_data=thorax_data,
                 abdomen_data=abdomen_data,
                 sf_effort=sf_apnea or sf_flow or 0,
-                ahi_interval=output["respiratory"].get("summary", {}).get("ahi_interval"),
+                # Het interval staat op `output`, niet in de samenvatting:
+                # de index was daardoor altijd leeg.
+                ahi_interval=output.get("ahi_interval"),
                 csr_reclassification=_csr_reclassification(profile),
                 csr_confidence_floor=profile.get("CSR_CONFIDENCE_FLOOR"),
                 # Het profiel beslist of de gemengde-apneudecompositie op de
@@ -1943,7 +2088,9 @@ def run_pneumo_analysis(
                 _sn["rdi"] = segment_rdi(
                     _ev, output["respiratory"].get("rera_onsets_s") or [],
                     hypno, _bp, artifact_epochs=artifact_epochs,
-                    denominator=_den_mode)
+                    denominator=_den_mode,
+                    rera_measured=bool((output["respiratory"].get("summary")
+                                        or {}).get("rera_measured", True)))
                 _sn["plm"] = segment_plm(
                     (output.get("plm") or {}).get("events") or [],
                     hypno, _bp, artifact_epochs=artifact_epochs,
@@ -1955,8 +2102,9 @@ def run_pneumo_analysis(
                 # nacht maakt dat onzichtbaar.
                 from .split_night import segment_position, segment_snore
                 _sn["position"] = segment_position(
-                    pos_data, sf_pos, _ev, hypno, _bp,
-                    artifact_epochs=artifact_epochs)
+                    pos_codes, sf_pos, _ev, hypno, _bp,
+                    artifact_epochs=artifact_epochs,
+                    position_code_map=position_code_map)
                 _sn["snore"] = segment_snore(
                     snore_data, sf_snore, hypno, _bp,
                     artifact_epochs=artifact_epochs)
@@ -2331,6 +2479,41 @@ def _resolve_flow_channels(
     # toonde een afgekeurde thermistor als gebruikt apneukanaal.
     output["meta"]["channels_used"] = dict(ch)
     return apnea_flow, hypop_flow, sf_apnea, sf_hypop
+
+
+def _mne_unit_factor(raw, name):
+    """De factor waarmee MNE dit kanaal naar SI omrekende, of None.
+
+    1e-6 (µV → V), 1e-3 (mV → V) of 1.0 (niet omgerekend). De EDF/BDF-lezer
+    bewaart hem in ``_raw_extras[0]["units"]``. ``_orig_units`` is hier niet
+    bruikbaar: die normaliseert hoofdletters (`UV` → `µV`) terwijl de lezer
+    alleen bij de exacte schrijfwijze omrekent.
+    """
+    try:
+        if not name or name not in raw.ch_names:
+            return None
+        units = np.asarray(raw._raw_extras[0]["units"], dtype=float)
+        if len(units) != len(raw.ch_names):
+            return None
+        return float(units[raw.ch_names.index(name)])
+    except Exception:  # noqa: BLE001 — RawArray, andere lezer
+        return None
+
+
+def _leg_unit(raw, names) -> str:
+    """Eenheid van het beenkanaal zoals de PIJPLIJN hem kent.
+
+    Rekende MNE het kanaal om (factor 1e-6 of 1e-3), dan staat het in volt en
+    is de eenheid een feit: ``"V"``. De amplitudeheuristiek (``"auto"``) las
+    één elektrodesprong van 20 mV als "dit kanaal staat in mV", schaalde
+    1000× te klein en gaf PLMI 0,0 "normal". Zonder bewezen omrekening
+    (RawArray, onbekende of afwijkend gespelde eenheid) blijft het ``"auto"``.
+    """
+    factoren = [_mne_unit_factor(raw, n) for n in names
+                if n and n in getattr(raw, "ch_names", [])]
+    if factoren and all(f in (1e-6, 1e-3) for f in factoren):
+        return "V"
+    return "auto"
 
 
 def _native_channel_rates(raw) -> tuple[dict, str]:
@@ -2787,7 +2970,8 @@ def _compute_phenotypes(output: dict, hypno: list) -> None:
 def _compute_rera_rdi(output: dict, hypno: list, arousals: list,
                       artifact_epochs: list | None = None,
                       arousal_window_s: float = 15.0,
-                      rem_alias_excludes_uncertain: bool = True) -> None:
+                      rem_alias_excludes_uncertain: bool = True,
+                      rera_measured: bool = True) -> None:
     """Compute RERA index and RDI from FRI events + flattening + arousal coupling.
 
     Two RERA sources (v0.8.16):
@@ -2903,6 +3087,12 @@ def _compute_rera_rdi(output: dict, hypno: list, arousals: list,
     # AHI + niets is geen getal.
     rdi = (None if rera_index is None or _ahi_raw is None
            else round(float(_ahi_raw) + rera_index, 1))
+    # Een RERA eindigt per definitie op een arousal. Was er geen arousalbron
+    # (geen EEG, of een profiel dat de arousaltak niet aansluit), dan is
+    # "0 RERA's, RDI = AHI" geen meting maar een ontbrekende meting.
+    if not rera_measured:
+        rera_index, rdi = None, None
+    resp["summary"]["rera_measured"] = bool(rera_measured)
 
     # Store in respiratory summary
     resp["summary"]["n_rera"]          = rera_count
@@ -2939,8 +3129,8 @@ def _compute_rera_rdi(output: dict, hypno: list, arousals: list,
     resp["summary"]["rem_ahi"]  = resp["summary"].get(f"ahi_rem{_suffix}")
     resp["summary"]["nrem_ahi"] = resp["summary"].get(f"ahi_nrem{_suffix}")
 
-    logger.info("[pneumo] RERA: %d (FRI:%d + flattening:%d), index %.1f/h; "
-                "RDI: %.1f/h; REM-AHI: %s, NREM-AHI: %s",
+    logger.info("[pneumo] RERA: %d (FRI:%d + flattening:%d), index %s/h; "
+                "RDI: %s/h; REM-AHI: %s, NREM-AHI: %s",
                 rera_count, fri_rera_count, flat_rera_count,
                 rera_index, rdi,
                 resp["summary"]["rem_ahi"], resp["summary"]["nrem_ahi"])

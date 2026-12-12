@@ -1,3 +1,80 @@
+# Nog niet uitgebracht — codelezing 11-12-2026, blok 3: stille foute getallen
+
+Geen versieverhoging. Bevindingen: deel C 1–3, 7–10, 14, 15 en deel D 1, 3, 4, 6, 8, 11 van de
+codelezing. Onafhankelijk geverifieerd op 12-12-2026; die verificatie vond twee fouten in de
+eerste versie van deze wijziging (beeneenheid bij `UV`/`mv`, lange NaN-gaten die apneus werden),
+beide hersteld en getoetst.
+
+**Op schone invoer verandert geen event.** 288 runparen (16 synthetische nachten, 15 profielen,
+met en zonder aangeleverde arousals) geven dezelfde eventlijst en dezelfde samenvatting, buiten
+de velden hieronder en buiten de nachten met een afgekeurde thermistor op een dual-profiel.
+Alles is op synthetisch signaal aangetoond; hoe vaak het op echte opnames voorkomt is niet
+gemeten.
+
+## Hersteld
+
+- **Afgekeurde thermistor in de tweede sensorpas.** De poort keurde af, maar de tweede pas van
+  de dual-profielen gebruikte het ruwe kanaal toch: 90 `thermistor_only`-apneus op een thermistor
+  zonder ademsignaal (AHI 60 tegen 0 op de neusdruk). De pas wordt nu overgeslagen,
+  `meta.dual_sensor_fallback = {performed: False, reason: "thermistor_rejected"}`. Een nacht met
+  afgekeurde thermistor scoort gelijk aan dezelfde nacht zonder thermistor. **Dit verandert de
+  AHI op dual-profielen bij een afgekeurde thermistor.** Bijwerking: het opt-in-beleid
+  `PSGSCORING_DUAL_SENSOR_CONFIRMATION=thermistor_or_consequence` heeft dan geen bevestigingsstap
+  meer (geen profiel zet dat beleid).
+- **Mislukte tweede pas** stond als `performed: True`; nu `False` met de fout als reden.
+- **Niet-eindige samples in flow.** Tien NaN-samples gaven AHI 0,0 "normal" met `success=True`.
+  Korte stukken worden lineair overbrugd; epochs die een stuk van 3 s of langer raken
+  (`NONFINITE_GAP_MIN_S`) gaan als artefact de detectie uit, zodat een signaalgat geen apneu
+  wordt; een kanaal dat voor meer dan de helft niet-eindig is geeft `success=False`. Alleen de
+  kanalen die werkelijk gescoord worden tellen. Velden: `meta.input_checks` en
+  `respiratory.input_checks`.
+- **Niet-eindige samples in het beenkanaal.** Eén NaN gaf PLMI 0,0 "normal". Zelfde aanpak;
+  één onbruikbaar been valt weg en het andere telt door (`legs_dropped_nonfinite`).
+- **Hypnogram langer of korter dan het signaal.** Geen controle: 360 epochs op 90 minuten
+  halveerde de AHI. Meer dan één epoch verschil wordt gemeld in `meta.hypnogram_check`; een
+  overschot wordt afgekapt, samen met de artefact-epochs en aangeleverde arousals voorbij het
+  signaaleinde.
+- **Beeneenheid.** De pijplijn liet `analyze_plm` de eenheid raden; één elektrodesprong van
+  20 mV gaf PLMI 0,0. Rekende MNE het kanaal om (factor uit `_raw_extras`, niet de tekst in
+  `_orig_units`), dan gaat `"V"` mee; anders blijft het `"auto"`. `plm.summary.leg_unit` zegt
+  welke.
+- **Houdingskanaal in mV of µV.** De nachttabel en de split-night-positie krijgen het kanaal
+  teruggeschaald naar recordercodes, ook zonder codetabel; de split-night krijgt de codetabel.
+  `_map_position_signal` noemt iets niet meer "coded" als afronden gemeten niveaus samenvoegt of
+  een niveau op een halve waarde ligt. **Niet hersteld, bewust:** de respiratoire detectie krijgt
+  het ruwe kanaal zoals voorheen, dus op een mV-kanaal blijft de basislijnreset bij een
+  houdingswissel uit. Dat rechtzetten verandert de detectie en vraagt een meting.
+- **RDI zonder arousalbron.** `rera_index` en `rdi` zijn `None` met `rera_measured: False`
+  wanneer er geen arousalbron was (geen aangeleverde arousals en een profiel dat de arousaltak
+  niet aansluit, of een mislukte detectie). Voorheen 0,0 en RDI = AHI. Geldt ook per
+  split-night-segment. **Dit raakt het leveringsoppervlak:** op `aasm_v3_rec` zonder aangeleverde
+  arousals is de RDI nu leeg. YASAFlaskified zet een lege RDI nog om naar 0 (verslag en
+  resultatenpagina) en moet `rera_measured` lezen vóór de pin omhoog gaat.
+- **`ahi_csr_corrected`** telde de kale `uncertain` mee en kon boven `ahi_total` uitkomen; nu
+  dezelfde eventset als de AHI.
+- **Centrale-instabiliteitsindex** was altijd leeg (het interval werd op de verkeerde plaats
+  gezocht). `postprocess.central_instability` is nu gevuld: een nieuw getal in de uitvoer.
+- **Intervalsweep.** Een arm zonder AHI telde als 0,0; nu valt hij buiten het interval met reden.
+- **Arousalwrapper.** `run_arousal_respiratory_analysis` meldde `success=True` bij een mislukte
+  detectie; nu `False` met de fout. `detector` zei "lgbm" ook als de classifier niet gedraaid
+  had; nu "rules". Mislukte afleidingen staan in `failed_derivations`.
+- **README.** Twee voorbeelden gaven een `TypeError` (`arousal_detector=` is geen argument van
+  `run_pneumo_analysis`); `[ml]` staat nu als vereist voor de klinische profielen.
+
+## Nieuw
+
+- `respiratory.summary.ahi_reliable`: False onder 30 minuten slaap. Het getal blijft staan.
+- `utils.repair_nonfinite`, `utils.nonfinite_gap_epochs`.
+
+## Niet gedaan
+
+- `unit`-parameter voor `detect_arousals` (raakt de LGBM-kenmerken, dus de detectie).
+- Bevinding uit de verificatie, bestond al: op `mesa_shhs` telt `position.summary.n_events_per_pos`
+  meer events dan de eventlijst. Niet uitgezocht.
+- Geen toets op de intervalsweep-wijziging en op `failed_derivations`.
+
+---
+
 # v0.40.1 — 2026-11-30 — hypoxic burden: het vaste plafond van 150 is vervangen door een signaaltoets; ernstfiguur met logaritmische assen
 
 ## Gewijzigd — wanneer de hypoxic burden geen getal krijgt

@@ -88,16 +88,29 @@ def test_fixture_is_csr_positive():
 
 
 def test_rera_rdi_survive_csr_recompute():
-    out = _run()
+    # Since the 11-12-2026 code reading a run WITHOUT an arousal source reports
+    # rera_index/rdi as None (`rera_measured` False): "0 RERAs, RDI = AHI" was
+    # a missing measurement dressed as a number. The ordering guard therefore
+    # runs with arousals supplied.
+    out = _run(with_arousals=True)
+    assert out["cheyne_stokes"].get("csr_detected") is True
     s = out["respiratory"]["summary"]
     # The whole RERA family must be present (not None / not missing) on a
     # CSR-positive night — this is exactly what the ordering bug dropped.
+    assert s["rera_measured"] is True
     assert s.get("rdi") is not None
     assert s.get("rera_index") is not None
     assert s.get("n_rera") is not None
-    # RDI = AHI + RERA index (no arousals here → rera_index 0 → rdi == ahi_total)
-    assert s["rera_index"] == 0.0
-    assert s["rdi"] == pytest.approx(s["ahi_total"], abs=0.05)
+    assert s["rdi"] == pytest.approx(s["ahi_total"] + s["rera_index"], abs=0.05)
+
+
+def test_without_arousal_source_the_keys_survive_as_unmeasured():
+    out = _run()
+    s = out["respiratory"]["summary"]
+    assert s["rera_measured"] is False
+    assert "rdi" in s and s["rdi"] is None
+    assert "rera_index" in s and s["rera_index"] is None
+    assert s.get("n_rera") == 0
 
 
 def test_rem_nrem_ahi_survive_csr_recompute():
@@ -113,7 +126,7 @@ def test_ahi_total_is_unchanged_by_the_reorder():
     """The fix only appends RERA/RDI keys; core scoring (ahi_total, event count)
     must be identical with and without a CSR flag firing — i.e. the reorder
     cannot move any AHI number."""
-    out = _run()
+    out = _run(with_arousals=True)
     s = out["respiratory"]["summary"]
     # ahi_total is computed upstream and never written by _compute_rera_rdi
     assert s["ahi_total"] > 0

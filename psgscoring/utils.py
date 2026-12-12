@@ -114,6 +114,62 @@ def to_microvolts(x, unit: str = "auto", label: str = "signaal") -> np.ndarray:
     return data
 
 
+def repair_nonfinite(data, max_fraction: float = 0.5):
+    """Niet-eindige samples (NaN, inf) lineair overbruggen.
+
+    Geeft ``(reeks, n_niet_eindig, hersteld)``. ``filtfilt`` maakt van een
+    enkele NaN een volledig NaN-signaal, waarna elke drempel "niet gehaald"
+    leest en de uitkomst een nette nul is: AHI 0,0 "normal", PLMI 0,0
+    "normal", ``success=True``. Een handvol samples overbruggen verandert aan
+    een schoon signaal niets; boven ``max_fraction`` is er geen signaal om te
+    overbruggen en komt de reeks ONGEWIJZIGD terug met ``hersteld=False`` --
+    de aanroeper hoort dan luid te falen.
+    """
+    if data is None:
+        return data, 0, True
+    x = np.asarray(data, dtype=float)
+    bad = ~np.isfinite(x)
+    n_bad = int(bad.sum())
+    if n_bad == 0:
+        return data, 0, True
+    if x.size == 0 or n_bad / x.size > max_fraction:
+        return data, n_bad, False
+    idx = np.arange(x.size)
+    uit = x.copy()
+    uit[bad] = np.interp(idx[bad], idx[~bad], x[~bad])
+    return uit, n_bad, True
+
+
+#: Een aaneengesloten niet-eindig stuk vanaf deze duur is een SIGNAALGAT en
+#: geen handvol kapotte samples. Overbruggen maakt er een vlakke lijn van, en
+#: een vlakke lijn van 10 s is een apneu (verificatie 12-12-2026: 30 gaten
+#: van 20 s gaven 30 apneus, AHI 20,0 op normale ademhaling). De epochs die
+#: zo'n gat raken worden daarom als artefact uitgesloten.
+NONFINITE_GAP_MIN_S = 3.0
+
+
+def nonfinite_gap_epochs(data, sf, min_run_s: float = NONFINITE_GAP_MIN_S,
+                         epoch_len_s: float = EPOCH_LEN_S):
+    """``(epochs, langste_run_s)`` voor niet-eindige stukken van ≥ ``min_run_s``."""
+    if data is None or not sf:
+        return set(), 0.0
+    bad = ~np.isfinite(np.asarray(data, dtype=float))
+    if not bad.any():
+        return set(), 0.0
+    d = np.diff(np.concatenate(([0], bad.astype(np.int8), [0])))
+    starts, ends = np.flatnonzero(d == 1), np.flatnonzero(d == -1)
+    epochs: set = set()
+    langste = 0.0
+    for a, b in zip(starts, ends):
+        duur = (b - a) / float(sf)
+        langste = max(langste, duur)
+        if duur >= min_run_s:
+            e0 = int((a / float(sf)) // epoch_len_s)
+            e1 = int(((b - 1) / float(sf)) // epoch_len_s)
+            epochs.update(range(e0, e1 + 1))
+    return epochs, round(langste, 2)
+
+
 # ---------------------------------------------------------------------------
 # Modelidentiteit
 # ---------------------------------------------------------------------------

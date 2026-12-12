@@ -392,8 +392,12 @@ def segment_arousals(arousals, hypno, breakpoint_s, epoch_len_s=30.0,
 
 def segment_rdi(events, rera_onsets_s, hypno, breakpoint_s, epoch_len_s=30.0,
                 artifact_epochs=None,
-                denominator: str = "artifact_free_sleep") -> dict:
+                denominator: str = "artifact_free_sleep",
+                rera_measured: bool = True) -> dict:
     """RERA-index en RDI per segment.
+
+    ``rera_measured`` False (geen arousalbron): index en RDI zijn None, net
+    als nachtbreed -- anders spreekt het segment de nacht tegen.
 
     RDI = AHI + RERA-index, exact zoals `_compute_rera_rdi` het nachtbreed
     doet, en op dezelfde segmentnoemer als de AHI. De AHI komt uit
@@ -412,7 +416,7 @@ def segment_rdi(events, rera_onsets_s, hypno, breakpoint_s, epoch_len_s=30.0,
         s = seg.get(naam) or {}
         h = s.get("sleep_h") or 0.0
         n_rera = sum(1 for o in onsets if lo <= o < hi)
-        rera_index = _per_uur(n_rera, h)
+        rera_index = _per_uur(n_rera, h) if rera_measured else None
         ahi = s.get("ahi")
         uit[naam] = {
             "sleep_h": round(float(h), 3),
@@ -423,6 +427,7 @@ def segment_rdi(events, rera_onsets_s, hypno, breakpoint_s, epoch_len_s=30.0,
             "rdi": (None if rera_index is None or ahi is None
                     else round(float(ahi) + rera_index, 1)),
             "reliable": bool(h >= 0.5),
+            "rera_measured": bool(rera_measured),
         }
     return uit
 
@@ -475,7 +480,9 @@ def segment_plm(plm_events, hypno, breakpoint_s, epoch_len_s=30.0,
 
 
 def segment_position(pos_data, sf_pos, events, hypno, breakpoint_s,
-                     epoch_len_s=30.0, artifact_epochs=None) -> dict:
+                     epoch_len_s=30.0, artifact_epochs=None,
+                     position_code_map=None,
+                     position_unit_scale: float = 1.0) -> dict:
     """De positie-AHI per segment.
 
     Dezelfde vorm als `segment_spo2`: het hypnogram wordt buiten het venster op
@@ -487,7 +494,8 @@ def segment_position(pos_data, sf_pos, events, hypno, breakpoint_s,
     verklaart de HOUDING een deel van de daling die aan de CPAP wordt
     toegeschreven. Eén positie-AHI over de hele nacht maakt dat onzichtbaar.
     """
-    from .ancillary import analyze_position
+    from . import ancillary as _anc
+    analyze_position = _anc.analyze_position
 
     if pos_data is None or not sf_pos:
         return {}
@@ -498,7 +506,13 @@ def segment_position(pos_data, sf_pos, events, hypno, breakpoint_s,
         ev, hyp, _art = _slice(events or [], hypno, lo, hi, epoch_len_s,
                                artifact_epochs)
         try:
-            uit[naam] = (analyze_position(pos_data, sf_pos, hyp, ev)
+            # Zelfde codetabel en schaal als de nachttabel; zonder die twee
+            # kon de positie-AHI per segment een andere houdingstoewijzing
+            # gebruiken dan de tabel ernaast.
+            uit[naam] = (analyze_position(
+                pos_data, sf_pos, hyp, ev,
+                position_code_map=position_code_map,
+                position_unit_scale=position_unit_scale)
                          or {}).get("summary") or {}
         except Exception as e:                              # noqa: BLE001
             logger.warning("[split] positie voor %s mislukt: %s", naam, e)

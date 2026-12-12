@@ -1955,6 +1955,7 @@ def detect_arousals_multi(derivations, sf: float, hypno: list,
         return {"success": False, "events": [], "summary": {}, "error": "no_derivations"}
     pct = per_channel_thresh or {}
     per = []
+    _mislukt: dict = {}
     for item in derivations:
         name, eeg = item[0], item[1]
         # Optioneel derde element: de sf van DEZE afleiding. Stond in de
@@ -1978,10 +1979,15 @@ def detect_arousals_multi(derivations, sf: float, hypno: list,
                               rem_alpha_baseline=rem_alpha_baseline)
         if res.get("success"):
             per.append((name, res))
+        else:
+            _mislukt[name] = str(res.get("error"))
     if not per:
         return {"success": False, "events": [], "summary": {},
-                "error": "all_derivations_failed"}
+                "error": "all_derivations_failed",
+                "failed_derivations": _mislukt}
     if len(per) == 1:
+        if _mislukt and isinstance(per[0][1].get("summary"), dict):
+            per[0][1]["summary"]["failed_derivations"] = _mislukt
         return per[0][1]                     # byte-identiek aan single-channel
     for name, res in per:
         for ev in res.get("events", []):
@@ -2059,6 +2065,9 @@ def detect_arousals_multi(derivations, sf: float, hypno: list,
         # Na de union is een telling per afleiding niet meer wat de lezer
         # wil; tellen op de samengevoegde lijst.
         summ["n_event_locked"] = sum(1 for e in merged if e.get("event_locked"))
+    if _mislukt:
+        # Een afleiding die viel verdween spoorloos uit de vereniging.
+        summ["failed_derivations"] = _mislukt
     out = {"success": True, "events": merged, "summary": summ, "error": None}
     if _alle_kand:
         out["lgbm_candidates"] = sorted(_alle_kand, key=lambda c: c["onset_s"])
@@ -2761,8 +2770,19 @@ def run_arousal_respiratory_analysis(
         ar_result.setdefault("summary", {})["onset_offset_s"] = float(onset_offset_s)
 
     if str(arousal_detector).startswith("unet_") and _unet_reason and isinstance(ar_result.get("summary"), dict):
-        ar_result["summary"]["detector"] = "lgbm"
-        ar_result["summary"]["unet_fallback_reason"] = _unet_reason
+        # "lgbm" alleen als de classifier ook gedraaid heeft. Zonder
+        # onnxruntime én lightgbm (kale `pip install psgscoring`) scoorden de
+        # regels en stond hier toch "lgbm".
+        _s = ar_result["summary"]
+        _s["detector"] = ("lgbm" if _s.get("lgbm_available")
+                          and not _s.get("lgbm_skipped_reason") else "rules")
+        _s["unet_fallback_reason"] = _unet_reason
+        if _s["detector"] == "rules":
+            logger.warning(
+                "[arousal] noch %s noch de LGBM-classifier draaide (%s); de "
+                "regelgebaseerde detector telt een veelvoud aan arousals. "
+                "Installeer psgscoring[ml].", arousal_detector,
+                _s.get("lgbm_skipped_reason") or "lgbm niet beschikbaar")
     # Vangnet vóór de koppeling: elke weg hoort stage/epoch/end_s al te
     # dragen (de detectoren roepen dit zelf aan vóór hun samenvatting), maar
     # de koppeling en de RERA-detectie lezen die velden ook.
@@ -2841,6 +2861,14 @@ def run_arousal_respiratory_analysis(
         if _k in ar_sum:
             output["summary"][_k] = ar_sum[_k]
 
-    output["success"] = True
-    logger.info("Arousal-analyse voltooid.")
+    # De wrapper meldde onvoorwaardelijk success=True, ook als de detectie
+    # zelf mislukt was: een nacht "zonder arousals" in plaats van een fout.
+    output["success"] = bool(ar_result.get("success"))
+    if not output["success"]:
+        output["error"] = ar_result.get("error") or "arousaldetectie mislukt"
+        if ar_result.get("traceback"):
+            output["traceback"] = ar_result["traceback"]
+        logger.warning("Arousal-analyse mislukt: %s", output["error"])
+    else:
+        logger.info("Arousal-analyse voltooid.")
     return output

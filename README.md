@@ -118,8 +118,16 @@ pip install psgscoring
 Requirements: Python ≥3.9, numpy, scipy, mne. **No GPU required.**
 
 `pip install "psgscoring[ml]"` adds LightGBM (the arousal candidate classifier)
-and onnxruntime (the optional U-Net arousal detector, see below). Both run on
-the CPU; the U-Net scores a night in about five seconds.
+and onnxruntime (the U-Net arousal detector, see below). Both run on the CPU;
+the U-Net scores a night in about five seconds.
+
+**The `[ml]` extra is required for the clinical profiles to score as
+validated.** The U-Net has been their default arousal detector since 0.37.0.
+Without `[ml]` the chain falls back from the U-Net to LightGBM to the
+rule-based detector, which counts several times as many arousals, and that
+carries into arousal-confirmed hypopneas and so into the AHI. The fallback is
+logged as a warning and recorded in the arousal summary (`detector: "rules"`,
+`unet_fallback_reason`, `lgbm_skipped_reason`).
 
 ## Quick Start
 
@@ -337,8 +345,10 @@ Identical to `aasm_v3_rec` on any montage without a usable thermistor. Set
 
 ```python
 run_pneumo_analysis(raw, hypnogram, scoring_profile="aasm_v3_breath_dual")   # unet_v1
-run_pneumo_analysis(raw, hypnogram, scoring_profile="aasm_v3_breath_dual",
-                    arousal_detector="lgbm")           # or PSGSCORING_AROUSAL_DETECTOR=lgbm
+
+import os
+os.environ["PSGSCORING_AROUSAL_DETECTOR"] = "lgbm"      # the previous detector
+run_pneumo_analysis(raw, hypnogram, scoring_profile="aasm_v3_breath_dual")
 ```
 
 The previous arousal detector filters rule-based candidates with a LightGBM
@@ -393,9 +403,13 @@ A fourth input channel (nasal pressure or thermistor flow) added nothing
 the clinical on/off check and the downstream measurement are done for v2:
 
 ```python
-run_pneumo_analysis(raw, hypnogram, scoring_profile="aasm_v3_breath_dual",
-                    arousal_detector="unet_v2")        # or PSGSCORING_AROUSAL_DETECTOR=unet_v2
+import os
+os.environ["PSGSCORING_AROUSAL_DETECTOR"] = "unet_v2"   # set before the run
+run_pneumo_analysis(raw, hypnogram, scoring_profile="aasm_v3_breath_dual")
 ```
+
+The detector is a profile field (`arousal_detector`), not an argument of
+`run_pneumo_analysis`; the environment variable overrides it for one process.
 
 `arousal_unet_threshold=None` (the default) means "the weight's own operating
 point" (0.35 for v1, 0.30 for v2); a number applies to either weight.
@@ -644,7 +658,7 @@ per idea evaluated, including the ones rejected.
 
 ## Architecture
 
-~28,000 lines across 27 modules and a `compare` subpackage, 2,197 unit tests (CI: Python 3.9–3.12):
+~28,000 lines across 27 modules and a `compare` subpackage, 2,246 unit tests (CI: Python 3.9–3.12):
 
 `_types` · `agreement` · `ancillary` · `arousal` · `arousal_unet` · `beyond_ahi` · `breath` · `breath_scoring` · `classify` · `constants` · `ecg_effort` · `indices` · `ml_classifier` · `phenotype_plot` · `pipeline` · `plm` · `polygraphy` · `postprocess` · `profiles` · `respiratory` · `signal` · `signal_quality` · `signal_quality_channels` · `split_night` · `spo2` · `utils` · `ventilation` · `compare.caisr_reader` · `compare.domino_reader`
 

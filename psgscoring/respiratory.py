@@ -746,6 +746,39 @@ def detect_respiratory_events(
             f"FLOW_DROPOUT_MIN_S ({_drop_min}) moet boven de maximale apneuduur "
             f"({_prof.get('APNEA_MAX_DUR_S', APNEA_MAX_DUR_S)} s) liggen")
     try:
+        # ── Niet-eindige samples (codelezing 11-12-2026) ──
+        # Tien NaN-samples in het flowkanaal gaven AHI 0,0 "normal" met
+        # success=True: filtfilt smeert één NaN over het hele signaal uit.
+        from .utils import nonfinite_gap_epochs, repair_nonfinite
+        # Lange gaten zijn geen ademstilstand: de epochs die ze raken gaan
+        # als artefact de detectie uit, vóór het overbruggen.
+        _gap_ep, _gap_s = nonfinite_gap_epochs(flow_data, sf_flow)
+        if hypop_flow is not None:
+            _g2, _s2 = nonfinite_gap_epochs(hypop_flow, sf_hypop or sf_flow)
+            _gap_ep, _gap_s = _gap_ep | _g2, max(_gap_s, _s2)
+        if _gap_ep:
+            artifact_epochs = sorted(set(artifact_epochs or []) | _gap_ep)
+        flow_data, _n_nf, _nf_ok = repair_nonfinite(flow_data)
+        _n_nf_h, _nf_ok_h = 0, True
+        if hypop_flow is not None:
+            hypop_flow, _n_nf_h, _nf_ok_h = repair_nonfinite(hypop_flow)
+        result["input_checks"] = {
+            "flow_nonfinite_samples": _n_nf,
+            "flow_nonfinite_repaired": bool(_nf_ok),
+            "hypop_flow_nonfinite_samples": _n_nf_h,
+            "hypop_flow_nonfinite_repaired": bool(_nf_ok_h),
+            "flow_longest_nonfinite_run_s": _gap_s,
+            "n_flow_gap_epochs_excluded": len(_gap_ep),
+        }
+        if not (_nf_ok and _nf_ok_h):
+            result["error"] = (
+                "flowkanaal is voor meer dan de helft niet-eindig "
+                f"({max(_n_nf, _n_nf_h)} samples NaN/inf); geen meting")
+            return result
+        if _n_nf or _n_nf_h:
+            logger.warning("[resp] %d niet-eindige flowsamples lineair "
+                           "overbrugd", _n_nf + _n_nf_h)
+
         # ── Effortbanden: lengte toetsen vóór er iets mee gerekend wordt ──
         # thorax/abdomen reizen zonder eigen samplefrequentie mee en delen
         # dus stilzwijgend sf_flow en de lengte van het flowkanaal. Klopte
@@ -3464,6 +3497,10 @@ def _compute_summary(
         ),
 
         "ahi_total":       ahi,
+        # Zelfde ondergrens als de REM- en segmentindices: drie minuten slaap
+        # met één apneu is AHI 20,0 "moderate". Het getal blijft staan; dit
+        # veld zegt of het een nachtindex mag heten.
+        "ahi_reliable":    bool(total_sleep_h * 60 >= MIN_STAGE_MIN_FOR_INDEX),
         "ahi_incl_uncertain": ahi_incl_uncertain,  # scorer-calibrated: also counts unsubtyped ("uncertain") apneas (~0 bias vs scorers)
         "n_uncertain_apnea":  len(uncertain_ap),    # apneas detected but not subtyped (degraded effort signal)
         # Welk DEEL van alle gedetecteerde events niet getypeerd kon worden.
@@ -3567,8 +3604,12 @@ def _compute_summary(
         ),
         # Fix 3: CSR-gerelateerde events
         "n_csr_flagged": sum(1 for e in events if e.get("csr_flagged")),
+        # Zelfde eventset als `ahi_total` (apneus + hypopneeën), min de
+        # CSR-gevlagde. Hier stond `events`, dus mét de kale `uncertain`
+        # die de AHI uitsluit: de "gecorrigeerde" index kon drie keer zo
+        # hoog uitkomen als de index die hij corrigeert.
         "ahi_csr_corrected": idx(
-            len([e for e in events if not e.get("csr_flagged")]),
+            len([e for e in (apneas + hypopneas) if not e.get("csr_flagged")]),
             total_sleep_h,
         ),
         "oahi_csr_corrected": idx(
