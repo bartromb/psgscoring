@@ -1,0 +1,3 @@
+Ruwe rijen (met volledige eventlijsten, 4 MB) staan buiten git in /srv/CODE/docs/blok4_meetvlaggen_20261212_raw/ (rijen.json, rijen.partial.jsonl).
+analyse_uitvoer.md en samenvatting.json zijn daaruit afgeleid met analyse.py (die de rijen daar zoekt als ze hier ontbreken).
+Herkomst uit run.log (niet in git): HEAD 2541aff tijdens de meting, 60/60 nachten, thermische piek 75 C bij drempel 78 C.

@@ -1,0 +1,202 @@
+{
+ "n": 60,
+ "n_fout": 0,
+ "armen": {
+  "MARGE5": {
+   "n_paren": 60,
+   "n_fout": 0,
+   "n_nachten_eventlijst_anders": 6,
+   "n_nachten_tijden_anders": 6,
+   "d_f1_mediaan": 0.0,
+   "d_f1_gem": -7.69930013269841e-05,
+   "d_f1_p": 0.6001794871405538,
+   "f1_beter": 4,
+   "f1_slechter": 2,
+   "ahi_absfout_base": 11.22368907357299,
+   "ahi_absfout_arm": 11.255355740239658,
+   "d_n_events_som": -11,
+   "n_min_spo2_anders": 13,
+   "d_min_spo2_max": 42.7,
+   "d_min_spo2_gem": 6.9350000000000005,
+   "d_odi3_gem": -0.043333333333333265,
+   "d_odi3_absmax": 0.6999999999999957,
+   "n_base_min_spo2_op_ondergrens": 12,
+   "arm_min_spo2_bij_ondergrens": [
+    72.7,
+    92.7
+   ],
+   "veranderd_bij_uitval_gt1pct": "6/54",
+   "veranderd_bij_uitval_le1pct": "0/6",
+   "oordeel": "veilig"
+  },
+  "MARGE15": {
+   "n_paren": 60,
+   "n_fout": 0,
+   "n_nachten_eventlijst_anders": 11,
+   "n_nachten_tijden_anders": 11,
+   "d_f1_mediaan": 0.0,
+   "d_f1_gem": -3.319637145673219e-05,
+   "d_f1_p": 0.3328797545683888,
+   "f1_beter": 7,
+   "f1_slechter": 3,
+   "ahi_absfout_base": 11.22368907357299,
+   "ahi_absfout_arm": 11.292022406906323,
+   "d_n_events_som": -23,
+   "n_min_spo2_anders": 13,
+   "d_min_spo2_max": 42.8,
+   "d_min_spo2_gem": 7.146666666666666,
+   "d_odi3_gem": -0.09499999999999999,
+   "d_odi3_absmax": 1.6999999999999957,
+   "n_base_min_spo2_op_ondergrens": 12,
+   "arm_min_spo2_bij_ondergrens": [
+    72.7,
+    92.8
+   ],
+   "veranderd_bij_uitval_gt1pct": "11/54",
+   "veranderd_bij_uitval_le1pct": "0/6",
+   "oordeel": "veilig"
+  },
+  "LOOKBACK": {
+   "n_paren": 60,
+   "n_fout": 0,
+   "n_nachten_eventlijst_anders": 0,
+   "n_nachten_tijden_anders": 0,
+   "d_f1_mediaan": 0.0,
+   "d_f1_gem": 0.0,
+   "d_f1_p": null,
+   "f1_beter": 0,
+   "f1_slechter": 0,
+   "ahi_absfout_base": 11.22368907357299,
+   "ahi_absfout_arm": 11.22368907357299,
+   "d_n_events_som": 0,
+   "eventlijst_identiek": true,
+   "odi3": {
+    "mae_base": 2.201620149065858,
+    "mae_arm": 2.0049379855387968,
+    "bias_base": -0.15521544958993017,
+    "bias_arm": -0.3718821162565965,
+    "d_absfout_mediaan": 0.0,
+    "p": 0.7783815495510698,
+    "d_odi_gem": -0.21666666666666642
+   },
+   "odi4": {
+    "mae_base": 1.6077714695491194,
+    "mae_arm": 1.9045603035736727,
+    "bias_base": -0.5396570757605507,
+    "bias_arm": -1.1829904090938839,
+    "d_absfout_mediaan": 0.015432098765431945,
+    "p": 0.05581055604515154,
+    "d_odi_gem": -0.6433333333333334
+   },
+   "oordeel": "geen uitspraak"
+  },
+  "VLOER": {
+   "n_paren": 60,
+   "n_fout": 0,
+   "n_nachten_eventlijst_anders": 2,
+   "n_nachten_tijden_anders": 0,
+   "d_f1_mediaan": 0.0,
+   "d_f1_gem": 0.0,
+   "d_f1_p": null,
+   "f1_beter": 0,
+   "f1_slechter": 0,
+   "ahi_absfout_base": 11.22368907357299,
+   "ahi_absfout_arm": 11.22368907357299,
+   "d_n_events_som": 0,
+   "subtype_base": {
+    "n": 825,
+    "goed": 667,
+    "ref_c": 170,
+    "ref_c_goed": 92,
+    "ref_o": 655,
+    "ref_o_goed": 575
+   },
+   "subtype_arm": {
+    "n": 825,
+    "goed": 665,
+    "ref_c": 170,
+    "ref_c_goed": 92,
+    "ref_o": 655,
+    "ref_o_goed": 573
+   },
+   "d_acc_mediaan": 0.0,
+   "d_acc_p": 0.17971249487899976,
+   "n_nachten_acc_anders": 2,
+   "modes_base": {
+    "bilateral": 57,
+    "single-channel": 2,
+    "unreliable": 1
+   },
+   "oordeel": "te weinig data op MESA"
+  },
+  "CSR": {
+   "n_paren": 60,
+   "n_fout": 0,
+   "n_nachten_eventlijst_anders": 0,
+   "n_nachten_tijden_anders": 0,
+   "d_f1_mediaan": 0.0,
+   "d_f1_gem": 0.0,
+   "d_f1_p": null,
+   "f1_beter": 0,
+   "f1_slechter": 0,
+   "ahi_absfout_base": 11.22368907357299,
+   "ahi_absfout_arm": 11.22368907357299,
+   "d_n_events_som": 0,
+   "subtype_base": {
+    "n": 825,
+    "goed": 667,
+    "ref_c": 170,
+    "ref_c_goed": 92,
+    "ref_o": 655,
+    "ref_o_goed": 575
+   },
+   "subtype_arm": {
+    "n": 825,
+    "goed": 667,
+    "ref_c": 170,
+    "ref_c_goed": 92,
+    "ref_o": 655,
+    "ref_o_goed": 575
+   },
+   "d_acc_mediaan": 0.0,
+   "d_acc_p": null,
+   "n_nachten_acc_anders": 0,
+   "modes_base": {
+    "bilateral": 57,
+    "single-channel": 2,
+    "unreliable": 1
+   },
+   "csr": {
+    "base_ja": 6,
+    "arm_ja": 3,
+    "nee_naar_ja": 0,
+    "ja_naar_nee": 3,
+    "periode_base": 44.0,
+    "periode_arm": 44.0,
+    "n_csr_flagged_base": 351,
+    "n_csr_flagged_arm": 200,
+    "n_centraal_blijft": [
+     15,
+     77,
+     56
+    ],
+    "n_centraal_ja_naar_nee": [
+     0,
+     10,
+     0
+    ]
+   },
+   "oordeel": "veilig"
+  }
+ },
+ "ecg_toets": {
+  "calls": 16645,
+  "effort_false": 119,
+  "effort_true": 16526,
+  "none": 0,
+  "dual": 1,
+  "spectral_only": 0,
+  "nachten_met_aanroepen": 60,
+  "nachten_met_effort_false": 36
+ }
+}

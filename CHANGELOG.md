@@ -93,6 +93,21 @@ opnames; geen ervan staat op een profiel aan.**
 - **Niet gebouwd:** de ECG-inspanningstoets (D2). Eerst tellen hoe vaak de "dual"-tak op echte
   ECG's vuurt.
 
+## Blok 4 — meting van de vier vlaggen op MESA (60 nachten, 12-12-2026)
+
+Preregistratie `docs/blok4_meetvlaggen_preregistratie_20261212.md`, resultaat
+`docs/blok4_meetvlaggen_resultaat_20261212.md` (onafhankelijk nagerekend). Geen vlag aangezet.
+
+- `spo2_dropout_margin_s` (5 en 15 s): veilig voor de events, niet beter (ΔF1 mediaan 0).
+- `desat_lookback_window`: geen uitspraak; richting op ODI4 ongunstig (p = 0,056).
+- `single_channel_rhythm_amp_floor`: te weinig data op MESA (2 eenkanaalsnachten).
+- `csr_band_fixed_rate`: eventlijst ongewijzigd; `csr_detected` 6 → 3 nachten, geen referentie.
+- ECG-inspanningstoets: 119 van 16 645 aanroepen False (0,71 %).
+- **Bevinding:** op 12 van de 60 nachten is `min_spo2` 50,0–50,2 %. Op de twee nagekeken nachten
+  is dat doorschot van het opsampelen naar 256 Hz rond een stap van 0 naar de meetwaarde, niet
+  de sensor. De marge verbergt het maar herstelt het niet zuiver; het herstel hoort bij het
+  laden. Niet gebouwd, niet gemeten op kliniekdata.
+
 ## Niet gedaan
 
 - `unit`-parameter voor `detect_arousals` (raakt de LGBM-kenmerken, dus de detectie).
