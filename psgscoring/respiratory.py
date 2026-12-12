@@ -838,6 +838,7 @@ def detect_respiratory_events(
         _USE_SNAP      = sp.get("USE_BREATH_SNAP", False)  # v0.8.30: off by default
         # v0.22.0: ritmiek-as voor de eenkanaalsfallback; default uit.
         _USE_RHYTHM    = sp.get("SINGLE_CHANNEL_RHYTHM", False)
+        _RHYTHM_FLOOR  = sp.get("SINGLE_CHANNEL_RHYTHM_AMP_FLOOR")
         # v0.11.0 (A4): the max-duration cap splits over-long events at a partial
         # recovery point. For genuinely long *central* apneas (CSA/Cheyne-Stokes,
         # which can exceed 90 s) this over-counts. AASM v3 imposes no maximum apnea
@@ -1215,6 +1216,7 @@ def detect_respiratory_events(
             flow_filt=_flow_filt_snap,
             signal_quality=signal_quality,  # v0.3.001 BUG2 gate,
             use_rhythm=_USE_RHYTHM,
+            rhythm_amp_floor=_RHYTHM_FLOOR,
             gap_tolerance_s=_gap_s,
             min_qualifying_fraction=_QUAL_FRAC,
             gap_stats=_gap_stats_ap,
@@ -1354,6 +1356,7 @@ def detect_respiratory_events(
             local_bl_min_reduction_pct=sp.get("LOCAL_BL_MIN_REDUCTION_PCT", 20.0),
             local_bl_pre_win_s=sp.get("LOCAL_BL_PRE_WIN_S", 30.0),
             use_rhythm=_USE_RHYTHM,
+            rhythm_amp_floor=_RHYTHM_FLOOR,
             gap_tolerance_s=_gap_s,
             min_qualifying_fraction=_QUAL_FRAC,
             gap_stats=_gap_stats_hy,
@@ -2628,6 +2631,7 @@ def _detect_apneas(
     signal_quality: dict | None = None,
     # v0.22.0: ritmiek-as, default uit.
     use_rhythm: bool = False,
+    rhythm_amp_floor: float | None = None,
     # v0.31.0: duurtolerantie, default uit (0 s = ongewijzigd masker).
     gap_tolerance_s: float = 0.0,
     min_qualifying_fraction: float = 0.90,
@@ -2715,6 +2719,7 @@ def _detect_apneas(
                 ecg_assessment=_ecg_ass,
                 signal_quality=signal_quality,  # v0.3.001 BUG2 gate
                 use_rhythm=use_rhythm,
+                rhythm_amp_floor=rhythm_amp_floor,
                 phase_angle_needs_effort=phase_angle_needs_effort,
             )
             if two_pass and shape_evidence[0]:
@@ -2864,6 +2869,7 @@ def _detect_hypopneas(
     signal_quality: dict | None = None,
     # v0.22.0: ritmiek-as, default uit.
     use_rhythm: bool = False,
+    rhythm_amp_floor: float | None = None,
     baseline_mode: str = "rolling",             # v0.12.3+: "rolling" | "pre_event"
     flow_reduction_threshold: float = 0.30,     # AASM: >=30% daling
     pre_event_window_s: float = 120.0,
@@ -3062,6 +3068,7 @@ def _detect_hypopneas(
                 flattening_index=_ev_flat,
                 signal_quality=signal_quality,  # v0.3.001 BUG2 gate
                 use_rhythm=use_rhythm,
+                rhythm_amp_floor=rhythm_amp_floor,
                 phase_angle_needs_effort=phase_angle_needs_effort,
                 shape_evidence_grading=shape_evidence[0],
                 shape_evidence_scale=shape_evidence[1],

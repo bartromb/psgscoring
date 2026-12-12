@@ -770,6 +770,13 @@ def analyze_snore(
             "snore_index":   (
                 safe_r((snore_s / 60) / total_sleep_h) if total_sleep_h > 0 else 0
             ),
+            # De drempel is het 60e percentiel van de EIGEN RMS-verdeling: 40 %
+            # van de seconden ligt er per constructie boven. Witte ruis en
+            # "55 min stilte plus 5 min snurken" geven allebei 40,0 %. De
+            # getallen blijven voor bestaande afnemers; dit veld zegt dat ze
+            # geen snurkduur meten (codelezing 11-12-2026, D9).
+            "snore_threshold_method": "own_p60",
+            "snore_measure_informative": False,
         }
         # v0.8.12: expose RMS timeseries for PDF overview plot
         result["rms_1s"] = rms.tolist()
@@ -788,6 +795,9 @@ def csr_period_rectified_from_profile(profile: dict | None) -> bool:
     return bool((profile or {}).get("CSR_PERIOD_RECTIFIED", False))
 
 
+_CSR_FIXED_RATE_HZ = 4.0
+
+
 def detect_cheyne_stokes(
     flow_env: np.ndarray,
     sf: float,
@@ -795,6 +805,7 @@ def detect_cheyne_stokes(
     min_cycle_s: float = 40.0,
     max_cycle_s: float = 120.0,
     period_rectified: bool = False,
+    band_fixed_rate: bool = False,
 ) -> dict:
     """
     Detect Cheyne-Stokes Respiration (CSR) via autocorrelation of the
@@ -832,13 +843,21 @@ def detect_cheyne_stokes(
         "csr_minutes":  0,
     }
     try:
+        if band_fixed_rate and sf > 2 * _CSR_FIXED_RATE_HZ:
+            # Profielveld `csr_band_fixed_rate` (default uit): blokgemiddelde
+            # naar ongeveer 4 Hz, zodat de band 0,005-0,05 Hz op elke
+            # samplefrequentie dezelfde is.
+            _f = int(sf // _CSR_FIXED_RATE_HZ)
+            _m = (len(flow_env) // _f) * _f
+            flow_env = np.asarray(flow_env[:_m], dtype=float).reshape(-1, _f).mean(axis=1)
+            sf = sf / _f
         n = len(flow_env)
         if n < int(sf * min_cycle_s * 3):
             out["success"] = True
             return out
 
         nyq = sf / 2
-        lo  = max(0.005 / nyq, 0.0001)
+        lo  = (0.005 / nyq if band_fixed_rate else max(0.005 / nyq, 0.0001))
         hi  = min(0.05  / nyq, 0.49)
         if lo >= hi:
             out["success"] = True

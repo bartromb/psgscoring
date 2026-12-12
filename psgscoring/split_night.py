@@ -256,7 +256,8 @@ def segment_summaries(events, hypno, breakpoint_s, epoch_len_s=30.0,
 
 def segment_spo2(spo2, sf_spo2, hypno, breakpoint_s, epoch_len_s=30.0,
                  artifact_epochs=None,
-                 index_denominator: str | None = None) -> dict:
+                 index_denominator: str | None = None,
+                 desat_lookback: bool = False) -> dict:
     """ODI, T90 en de rest per segment, op hetzelfde venster als de AHI.
 
     Zonder dit zou de kop een diagnostische AHI tonen naast een ODI over de
@@ -276,12 +277,14 @@ def segment_spo2(spo2, sf_spo2, hypno, breakpoint_s, epoch_len_s=30.0,
             if index_denominator is None:
                 # Rechtstreekse aanroep zonder noemer: het gedrag tot
                 # 10-11-2026 (geen artefactlijst, alle slaapsamples).
-                res = analyze_spo2(spo2, sf_spo2, hyp)
+                res = analyze_spo2(spo2, sf_spo2, hyp,
+                                   desat_lookback=desat_lookback)
             else:
                 # Zoals de nacht: zelfde artefactlijst, zelfde noemer
                 # (profielveld `spo2_index_denominator`).
                 res = analyze_spo2(spo2, sf_spo2, hyp, artifact_epochs=art,
-                                   index_denominator=index_denominator)
+                                   index_denominator=index_denominator,
+                                   desat_lookback=desat_lookback)
             uit[naam] = (res or {}).get("summary") or {}
         except Exception as e:                              # noqa: BLE001
             logger.warning("[split] SpO2 voor %s mislukt: %s", naam, e)

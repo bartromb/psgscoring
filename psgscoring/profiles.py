@@ -2476,6 +2476,50 @@ class PostProcessingRules:
     **Default `False` op ALLE profielen** tot het gemeten is op PSG-IPA en
     MESA."""
 
+    # ── Codelezing 11-12-2026, blok 4: vier meetvlaggen, alle default uit ──
+    spo2_dropout_margin_s: float | None = None
+    """Marge (s) rond elke SpO2-uitval die als ongeldig geldt.
+
+    MNE bemonstert een SpO2 van 1 Hz op met een FFT; rond een uitval geeft dat
+    flanken en Gibbs-rimpel die BINNEN 50-100 % vallen en dus door het
+    geldigheidsfilter komen. Synthetisch: een event dat 20 s vóór een uitval
+    eindigt kreeg een desaturatie van 45,8 %, en `min_spo2` werd 50,3 in
+    plaats van 96,0. Met een waarde hier zet de pijplijn alle samples binnen
+    die marge van een ongeldig sample op NaN, één keer, vóór elke afnemer.
+    Raakt hypopneebevestiging, ODI en min-SpO2: **`None` tot het gemeten is.**
+    Legacy-sleutel `SPO2_DROPOUT_MARGIN_S`; lezer `pipeline.run_pneumo_analysis`."""
+
+    desat_lookback_window: bool = False
+    """Laat `detect_desaturations` 60 s TERUG kijken in plaats van vooruit.
+
+    Het maximumfilter heeft zijn oorsprong op de linkerrand en kijkt dus
+    vooruit: een blijvende daling geeft geen desaturatie, een blijvende
+    stijging er één vóór de stijging, een lange desaturatie wordt laat en te
+    klein gemeld. Aan: de piek is het maximum van de voorgaande 60 s. Verandert
+    de ODI: **`False` tot het gemeten is.** Geldt voor `analyze_spo2` (nacht
+    en split-night-segmenten). Legacy-sleutel `DESAT_LOOKBACK_WINDOW`."""
+
+    single_channel_rhythm_amp_floor: float | None = None
+    """Amplitudevloer voor de ritmetak van de eenkanaalsfallback.
+
+    `_rhythm_ratio` telt cycli na een banddoorlaatfilter; dat filter maakt van
+    ruis cycli. Een band die 30 s stilligt met 0,1 % ruis of 1 % kwantisatie
+    telde zo 0,8-1,3 van de verwachte teugen en heette "obstructive". Met een
+    waarde hier (fractie van de mediane basislijnteug, bv. 0,15) tellen alleen
+    eventteugen boven die vloer. Verandert de subtypering: **`None` tot het
+    gemeten is.** Legacy-sleutel `SINGLE_CHANNEL_RHYTHM_AMP_FLOOR`."""
+
+    csr_band_fixed_rate: bool = False
+    """Filter de Cheyne-Stokes-band op een vaste lage frequentie.
+
+    `lo = max(0.005/nyq, 0.0001)`: de ondergrens is een genormaliseerde
+    frequentie en wordt boven 100 Hz bindend, zodat de gedocumenteerde band
+    van 0,005-0,05 Hz bij 256 Hz 0,0128-0,05 Hz is (periodes 20-78 s in plaats
+    van 20-200 s). Aan: de envelope wordt eerst naar ongeveer 4 Hz gemiddeld
+    en dan gefilterd, zonder die ondergrens. Verandert `csr_detected` en
+    `periodicity_s` op hoge samplefrequenties: **`False` tot het gemeten is.**
+    Legacy-sleutel `CSR_BAND_FIXED_RATE`."""
+
 
 @dataclass
 class Profile:

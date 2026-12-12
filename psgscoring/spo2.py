@@ -46,6 +46,28 @@ def index_denominator_from_profile(profile: dict | None) -> str:
 # Per-event SpO2 coupling
 # ---------------------------------------------------------------------------
 
+def mask_dropout_margin(spo2_data, sf: float, margin_s: float | None):
+    """Kopie van de SpO2 met elke uitval (niet-eindig of buiten 50-100 %)
+    plus ``margin_s`` seconden ervoor en erna op NaN.
+
+    Zie profielveld `spo2_dropout_margin_s`. Zonder marge of zonder uitval
+    komt de reeks ongewijzigd terug.
+    """
+    if spo2_data is None or not margin_s or not sf:
+        return spo2_data
+    x = np.asarray(spo2_data, dtype=float)
+    bad = ~np.isfinite(x) | (x < 50) | (x > 100)
+    if not bad.any():
+        return spo2_data
+    k = int(round(float(margin_s) * float(sf)))
+    if k > 0:
+        from scipy.ndimage import binary_dilation
+        bad = binary_dilation(bad, structure=np.ones(2 * k + 1, dtype=bool))
+    uit = x.copy()
+    uit[bad] = np.nan
+    return uit
+
+
 def get_desaturation(
     spo2_data: np.ndarray | None,
     onset_s: float,
@@ -733,9 +755,12 @@ def analyze_spo2(
     hypno: list,
     artifact_epochs: list | None = None,
     index_denominator: str = "artifact_free_sleep",
+    desat_lookback: bool = False,
 ) -> dict:
     """
     Compute ODI, time-below thresholds, and individual desaturation events.
+
+    ``desat_lookback``: profielveld `desat_lookback_window` (default uit).
 
     ``artifact_epochs`` / ``index_denominator``: tot 11-10-2026 rekenden de
     ODI en de T90-percentages over ALLE slaapsamples, inclusief
@@ -802,8 +827,10 @@ def analyze_spo2(
         band_70_80_min,  band_70_80_pct  = _band(70, 80)
         band_below_70_min = safe_r(float(np.sum(spo2_sleep < 70)) / sf / 60.0)
 
-        desaturations_3pct = detect_desaturations(spo2_clean, sf, sleep_mask, drop_pct=3.0)
-        desaturations_4pct = detect_desaturations(spo2_clean, sf, sleep_mask, drop_pct=4.0)
+        desaturations_3pct = detect_desaturations(
+            spo2_clean, sf, sleep_mask, drop_pct=3.0, lookback=desat_lookback)
+        desaturations_4pct = detect_desaturations(
+            spo2_clean, sf, sleep_mask, drop_pct=4.0, lookback=desat_lookback)
         desaturations = desaturations_3pct  # backward compat
 
         # Eén decimaal, zoals safe_r() hier vóór 0.14.7 deed. Bij de
@@ -908,10 +935,17 @@ def detect_desaturations(
     sf: float,
     sleep_mask: np.ndarray,
     drop_pct: float = 3.0,
+    lookback: bool = False,
 ) -> list[dict]:
     """
     Identify contiguous desaturation episodes (>= *drop_pct* % below
     the 60 s rolling maximum) using vectorised rolling-max approximation.
+
+    LET OP: het venster van 60 s kijkt VOORUIT, niet terug (de oorsprong van
+    het maximumfilter ligt op de linkerrand). Een blijvende daling geeft dus
+    geen desaturatie, een blijvende stijging er één vóór de stijging, en een
+    lange desaturatie wordt laat en te klein gemeld. Een terugkijkend venster
+    verandert de ODI en wacht op een meting (codelezing 11-12-2026, C6).
     """
     win         = max(1, int(sf * 3))
     # Interpolate NaN / sensor-dropout gaps for smoothing instead of filling a
@@ -928,8 +962,16 @@ def detect_desaturations(
         spo2_filled = np.full(len(spo2), 95.0)
     spo2_smooth = np.convolve(spo2_filled, np.ones(win) / win, mode="same")
     baseline_win  = int(sf * 60)
+    # `-(n // 2)`, niet `-n // 2`: bij een oneven venster (0,25 Hz, 1,25 Hz,
+    # 31,25 Hz) rondt de tweede naar beneden af en valt de oorsprong buiten
+    # het venster (`ValueError: invalid origin`). Bij een even venster zijn ze
+    # gelijk.
+    # `lookback` (profielveld `desat_lookback_window`, default uit): de
+    # oorsprong op de RECHTERrand, zodat de piek het maximum van de
+    # voorgaande 60 s is.
     rolling_peak  = maximum_filter1d(
-        spo2_smooth, size=baseline_win, origin=-baseline_win // 2
+        spo2_smooth, size=baseline_win,
+        origin=((baseline_win - 1) // 2 if lookback else -(baseline_win // 2)),
     )
     # Exclude samples that were NaN (dropout), dilated by the smoothing window so
     # fill-contaminated edges cannot register as desaturations.

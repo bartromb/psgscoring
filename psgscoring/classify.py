@@ -149,6 +149,7 @@ def classify_apnea_type(
     flattening_index: float | None = None,
     signal_quality: dict | None = None,
     use_rhythm: bool = False,
+    rhythm_amp_floor: float | None = None,
     phase_angle_needs_effort: bool = False,
     shape_evidence_grading: bool = False,
     shape_evidence_scale: float = 1.0,
@@ -232,6 +233,7 @@ def classify_apnea_type(
                 effort_signal=_working_raw,
                 sf=sf,
                 use_rhythm=use_rhythm,
+                rhythm_amp_floor=rhythm_amp_floor,
             )
 
             if _fallback_type == "uncertain":

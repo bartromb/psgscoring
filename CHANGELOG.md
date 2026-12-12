@@ -66,6 +66,33 @@ gemeten.
 - `respiratory.summary.ahi_reliable`: False onder 30 minuten slaap. Het getal blijft staan.
 - `utils.repair_nonfinite`, `utils.nonfinite_gap_epochs`.
 
+## Blok 4 — bouwdeel: vier meetvlaggen (alle default uit) en twee kleine herstellingen
+
+Bevindingen C 4–6 en D 5, 9. Met de vlaggen uit verandert er niets (suite, bevroren
+profielsnapshots met alleen de vier nieuwe sleutels, en een hervergelijking oude tegen nieuwe
+code op zes synthetische nachten × zeven profielen). **Geen van de vier is gemeten op echte
+opnames; geen ervan staat op een profiel aan.**
+
+- `spo2_dropout_margin_s` (None): samples binnen die marge van een SpO2-uitval op NaN, één keer
+  vóór elke afnemer (`spo2.mask_dropout_margin`). Synthetisch maakte de rimpel van MNE's
+  opbemonstering rond een uitval een desaturatie en een valse minimum-SpO2. 5 s is bij een
+  uitval naar 0 niet genoeg voor de min-SpO2 (94,6 blijft staan); 15 s wel.
+- `desat_lookback_window` (False): `detect_desaturations` kijkt 60 s terug in plaats van
+  vooruit. Verandert de ODI.
+- `single_channel_rhythm_amp_floor` (None): in de ritmetak van de eenkanaalsfallback tellen
+  alleen eventteugen boven die fractie van de mediane basislijnteug. Verandert de subtypering.
+- `csr_band_fixed_rate` (False): de Cheyne-Stokes-envelope wordt eerst naar ongeveer 4 Hz
+  gemiddeld; de band is dan op elke samplefrequentie 0,005–0,05 Hz. Op 32 en 100 Hz neutraal in
+  de proef, op 256 Hz niet.
+- **Hersteld:** `detect_desaturations` gaf `ValueError: invalid origin` wanneer `int(sf*60)`
+  oneven is (0,25 Hz, 1,25 Hz, 31,25 Hz). Op een even venster ongewijzigd.
+- **Nieuw veld:** `snore.summary.snore_measure_informative: False` en
+  `snore_threshold_method: "own_p60"`. De snurkdrempel is het 60e percentiel van de eigen
+  verdeling, dus `snore_pct_tst` is per constructie 40 %. De getallen blijven staan;
+  YASAFlaskified toont ze nog op het verslag.
+- **Niet gebouwd:** de ECG-inspanningstoets (D2). Eerst tellen hoe vaak de "dual"-tak op echte
+  ECG's vuurt.
+
 ## Niet gedaan
 
 - `unit`-parameter voor `detect_arousals` (raakt de LGBM-kenmerken, dus de detectie).

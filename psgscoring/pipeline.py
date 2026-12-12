@@ -462,6 +462,11 @@ def run_pneumo_analysis(
     thorax_data,  _        = get("thorax")
     abdomen_data, _        = get("abdomen")
     spo2_data,    sf_spo2  = get("spo2")
+    # Profielveld `spo2_dropout_margin_s` (default None = ongewijzigd).
+    _spo2_margin = profile.get("SPO2_DROPOUT_MARGIN_S")
+    if _spo2_margin and spo2_data is not None:
+        from .spo2 import mask_dropout_margin
+        spo2_data = mask_dropout_margin(spo2_data, sf_spo2, _spo2_margin)
     pulse_data,   sf_pulse = get("pulse")
     pleth_data,   sf_pleth = get("pleth")
     pos_data,     sf_pos   = get("position")
@@ -592,7 +597,8 @@ def run_pneumo_analysis(
                                 envelope_method=_env_method,
                                 envelope_fs=_env_fs, denoise=_denoise),
                 sf_apnea, hypno,
-                period_rectified=csr_period_rectified_from_profile(profile))
+                period_rectified=csr_period_rectified_from_profile(profile),
+                band_fixed_rate=bool(profile.get("CSR_BAND_FIXED_RATE", False)))
         except Exception as _e:                                  # noqa: BLE001
             # Onmeetbaar is NIET hetzelfde als "geen CSR". Zonder oordeel
             # valt de poort terug op niet graderen -- de kant met de kleinste
@@ -1013,7 +1019,8 @@ def run_pneumo_analysis(
     if spo2_data is not None:
         output["spo2"] = _run_step("spo2", lambda: analyze_spo2(
             spo2_data, sf_spo2, hypno, artifact_epochs=artifact_epochs,
-            index_denominator=spo2_index_denominator_from_profile(profile)))
+            index_denominator=spo2_index_denominator_from_profile(profile),
+            desat_lookback=bool(profile.get("DESAT_LOOKBACK_WINDOW", False))))
         # v0.8.16: SpO2-frequentietoets (AASM: hooguit 3 s middeling). Op de
         # NATIEVE frequentie uit de EDF-kop: `sf_spo2` is de frequentie van de
         # array na MNE's opbemonstering en kon de drempel nooit raken.
@@ -1699,6 +1706,7 @@ def run_pneumo_analysis(
             output["cheyne_stokes"] = detect_cheyne_stokes(
                 flow_env_csr, sf_ref, hypno,
                 period_rectified=csr_period_rectified_from_profile(profile),
+                band_fixed_rate=bool(profile.get("CSR_BAND_FIXED_RATE", False)),
             )
         except Exception as e:
             logger.warning("CSR detection failed: %s", e)
@@ -2070,7 +2078,8 @@ def run_pneumo_analysis(
                     spo2_data, sf_spo2, hypno, _bp,
                     artifact_epochs=artifact_epochs,
                     index_denominator=spo2_index_denominator_from_profile(
-                        profile))
+                        profile),
+                    desat_lookback=bool(profile.get("DESAT_LOOKBACK_WINDOW", False)))
                 # En de rest van de indexfamilie. Tot 0.31.3 bleven de
                 # arousalindex, de RDI en de PLM-index over de HELE nacht
                 # staan naast een diagnostische AHI. Een geslaagde titratie

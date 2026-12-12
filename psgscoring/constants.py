@@ -127,6 +127,11 @@ def _profile_to_legacy_dict(profile) -> dict:
         "PEAK_MASK_SAME_SCALE": pp.peak_mask_same_scale,
         # 13-11-2026: teugamplitude tegen een basislijn van teugamplitudes.
         "PEAK_MASK_BREATH_BASELINE": pp.peak_mask_breath_baseline,
+        # 12-12-2026 (codelezing blok 4): vier meetvlaggen, default uit.
+        "SPO2_DROPOUT_MARGIN_S": pp.spo2_dropout_margin_s,
+        "DESAT_LOOKBACK_WINDOW": pp.desat_lookback_window,
+        "SINGLE_CHANNEL_RHYTHM_AMP_FLOOR": pp.single_channel_rhythm_amp_floor,
+        "CSR_BAND_FIXED_RATE": pp.csr_band_fixed_rate,
         "AROUSAL_SPECTRAL_SHIFT": pp.arousal_spectral_shift,
         "AROUSAL_HYSTERESIS": pp.arousal_hysteresis,
         "PLM_TIME_BASE": pp.plm_time_base,

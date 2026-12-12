@@ -539,7 +539,7 @@ def compare_rip_pair(
     }
 
 
-def _rhythm_ratio(bl_seg, ev_seg, sf, event_dur_s):
+def _rhythm_ratio(bl_seg, ev_seg, sf, event_dur_s, amp_floor=None):
     """Hoeveel van de verwachte ademhalingen zijn er tijdens het event nog?
 
     Schaalvrij van opzet: het telt cycli, niet uitslagen. Retourneert None
@@ -570,6 +570,12 @@ def _rhythm_ratio(bl_seg, ev_seg, sf, event_dur_s):
         if expected < 1.0:
             return None          # te kort voor een zinnig ritme-oordeel
         ev_b = detect_breaths(bandpass_flow(ev_seg, sf, denoise=False), sf)
+        if amp_floor:
+            # Profielveld `single_channel_rhythm_amp_floor` (default uit): het
+            # bandfilter maakt van ruis cycli; alleen teugen boven een fractie
+            # van de mediane basislijnteug tellen als ademhaling.
+            _bl_amp = float(np.median([b["amplitude"] for b in bl_b]))
+            ev_b = [b for b in ev_b if b["amplitude"] >= float(amp_floor) * _bl_amp]
         return len(ev_b) / expected
     except Exception:            # noqa: BLE001 -- nooit de classificatie laten vallen
         return None
@@ -583,6 +589,7 @@ def single_channel_fallback_classify(
     baseline_window_s: float = FALLBACK_BASELINE_WINDOW_S,
     *,
     use_rhythm: bool = False,
+    rhythm_amp_floor: float | None = None,
 ) -> EventClassification:
     """
     Classify event using only ONE effort signal (when bilateral fails).
@@ -638,7 +645,8 @@ def single_channel_fallback_classify(
     # Alleen wanneer de ritmiek zelf onduidelijk is, of niet te bepalen valt,
     # beslist de oude amplituderegel.
     if use_rhythm:
-        rhythm = _rhythm_ratio(bl_seg, ev_seg, sf, apnea_end_s - apnea_start_s)
+        rhythm = _rhythm_ratio(bl_seg, ev_seg, sf, apnea_end_s - apnea_start_s,
+                               amp_floor=rhythm_amp_floor)
         if rhythm is not None:
             if rhythm >= RHYTHM_OBSTRUCTIVE:
                 return "obstructive"
