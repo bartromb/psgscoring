@@ -173,7 +173,8 @@ def compute_flattening_index(insp_segment: np.ndarray) -> float:
     """
     Fraction of the inspiratory segment whose absolute flow exceeds 80 % of peak.
 
-    A triangular (normal) inspiratory profile scores ~0.10.
+    A triangular (normal) inspiratory profile scores ~0.20 (the top fifth of a
+    triangle lies above 80 % of its peak).
     A plateau indicating upper-airway flow limitation scores >0.30.
     A completely flat segment (no flow) scores ~1.0.
 

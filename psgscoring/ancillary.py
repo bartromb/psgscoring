@@ -382,6 +382,11 @@ def analyze_heart_rate(
             "std_hr":        safe_r(float(np.std(hr_sleep))),
             "n_tachycardia": int(np.sum(hr_sleep > 100)),
             "n_bradycardia": int(np.sum(hr_sleep < 50)),
+            # Codelezing 11-12-2026 (D20): de twee tellers hierboven zijn
+            # aantallen samples en hangen dus van de samplefrequentie af.
+            # Deze zijn dezelfde tijd in seconden slaap.
+            "tachycardia_s": safe_r(float(np.sum(hr_sleep > 100)) / sf) if sf else None,
+            "bradycardia_s": safe_r(float(np.sum(hr_sleep < 50)) / sf) if sf else None,
             # Robuuste tegenhangers van min/max: één uitvalsample verschuift
             # deze niet.
             "hr_p1":         safe_r(float(np.percentile(hr_sleep, 1))),

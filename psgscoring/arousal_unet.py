@@ -62,7 +62,6 @@ WEIGHTS = {
                 "meta": DATA_DIR / "arousal_unet_v2.json", "threshold": 0.30},
 }
 DEFAULT_WEIGHT = "unet_v1"
-SLEEP = {"N1", "N2", "N3", "R"}
 
 _SESSIONS: dict = {}   # (gewicht, threads) -> onnxruntime-sessie
 

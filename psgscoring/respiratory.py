@@ -961,7 +961,11 @@ def detect_respiratory_events(
         _PHASE_SPLIT = str(sp.get("BREATH_PHASE_SPLIT", "midpoint"))
         _pre_key = "|".join(str(x) for x in (
             _ENV_KEY, _BL_WIN_S, _BL_PCT, int(_gap_sf), int(_FORCE_LIN),
-            _PHASE_SPLIT, _DROP_MIN))
+            _PHASE_SPLIT, _DROP_MIN,
+            # Codelezing 11-12-2026 (C12): deze twee voorbewerkingsvelden
+            # ontbraken; een sweep-arm erfde dan de waarde van het profiel
+            # dat de cache het eerst vulde.
+            int(_STAGE_PARTIAL), int(_LIN_DC)))
 
         def _cache(_key, _fn):
             _key = f"{_key}::{_pre_key}"

@@ -108,6 +108,74 @@ Preregistratie `docs/blok4_meetvlaggen_preregistratie_20261212.md`, resultaat
   de sensor. De marge verbergt het maar herstelt het niet zuiver; het herstel hoort bij het
   laden. Niet gebouwd, niet gemeten op kliniekdata.
 
+## Blok 5 — onderhoud (codelezing 11-12-2026)
+
+Geen wijziging aan de detectie van respiratoire events. Onafhankelijk nagekeken; een
+hervergelijking oude tegen nieuwe code (synthetische nachten, `aasm_v3_rec` en `mesa_shhs`) gaf
+alleen de verschillen die hieronder staan.
+
+**Wat op een bestaande nacht kan veranderen bij herrekening**
+
+- **Arousals op een nacht zonder respiratoire events (D13).** `correlate_arousals_to_respiratory`
+  gaf dan een lege samenvatting: `n_spontaneous_arousals` 0 en `spontaneous_arousal_index` 0,0,
+  ook als er arousals waren, en de events kregen geen `type`. Nu telt elke arousal als spontaan.
+  Gevolg: die twee getallen, `clinical_interpretation`, de PLM-arousaltelling en de
+  split-night-deelindices zijn op zulke nachten niet meer nul of leeg.
+- **Kin-EMG-kanaalkeuze (D12).** De tokens "kin" en "ment" tellen alleen nog aan het begin van
+  een woord of na een voorvoegsel (sub, sous, onder, unter, linker, rechter, boven, supra, inter,
+  l, r). "Movement", "Skin Temp", "Akin", "Statement" en "Segment" worden geen kin-EMG meer;
+  "Kin", "Kinn", "Mentalis", "Submental", "Onderkin", "LKin" blijven het. Geldt voor
+  `detect_channels` en voor de terugval in de pipeline. Niet opgelost: "Kinetic", "Mentor",
+  "Machine" (via "chin") en elk kanaal met kaal "EMG" in de naam.
+- **Cachesleutel van de voorbewerking (C12)** draagt nu ook `STAGE_BASELINE_PARTIAL_EPOCHS` en
+  `LINEARISE_AFTER_DC_REMOVAL`. Een intervalarm erfde die waarde van het primaire profiel. De
+  kop-AHI verandert niet; `ahi_interval` (en `ahi_dual.rule_1a` op `mesa_shhs`/`chicago_1999`)
+  kan verschuiven op nachten waar het hypnogram de opname niet dekt. Niet gemeten op echte nachten.
+
+**Nieuw (alleen toegevoegd)**
+
+- `ahi_interval.headline_ahi` en `headline_in_interval`: de definitieve kop-AHI en of die binnen
+  het interval valt (C11). Het interval zelf is niet aangepast.
+- `heart_rate.summary.tachycardia_s` en `bradycardia_s`: seconden slaap boven 100 en onder
+  50 bpm. `n_tachycardia`/`n_bradycardia` blijven staan; dat zijn aantallen samples en ze hangen
+  van de samplefrequentie af (D20).
+
+**Robuustheid**
+
+- Een niet-numerieke `PSGSCORING_AROUSAL_LGBM_THRESHOLD` (bijvoorbeeld `0,6`) brak
+  `import psgscoring`; nu een `RuntimeWarning` en de standaard 0,60 (D22).
+
+**Dode code en scripts (D19, D23)**
+
+- Weg: `arousal.RERA_FLOW_LIMIT_THR`, `arousal.ALPHA_BAND`, `ecg_effort.QRS_SEARCH_WINDOW_S`,
+  `arousal_unet.SLEEP` (geen lezer in pakket, scripts, bench, toetsen of YASAFlaskified).
+- Weg: `scripts/validate_ptt_sn3.py` (importeerde het niet-bestaande `psgscoring.ptt`) en
+  `scripts/release_v0.4.2/`.
+- `detect_reras` blijft staan, met in de docstring dat hij in de praktijk niets vindt (D10).
+
+**Toetsen (D16)**
+
+- Het U-Net had geen toets waarin het iets vindt (de bestaande draaide op witte ruis). Nieuw: een
+  synthetische nacht met zes inbraken, in µV en in volt. Vangt "vindt niets" en tijdasfouten;
+  vangt geen verwisselde kanalen.
+- PLM op het productiepad (volt, `leg_unit="auto"`); de voorwaardelijke assert in
+  `test_plm.py` is hard gemaakt.
+- Geen script importeert een `psgscoring`-module die niet bestaat.
+
+**Packaging en CI (D17)**
+
+- `lightgbm>=4.0` (was 3.0; de boosters zijn v4 en alleen 4.x is getest). Nieuwe extra `xlsx`
+  (`openpyxl`) voor de DOMINO-lezer. De CI installeert nu ook `plot` en `xlsx`, zodat de zes
+  toetsen die stil werden overgeslagen draaien. `make install` installeert `[test,ml]`.
+- Niet aangeraakt: `publish.yml` (installeert geen `plot`/`xlsx`; `workflow_dispatch` vanaf een
+  willekeurige branch, D18) en `yasa` in de extra `full` (het pakket importeert yasa niet).
+
+**Documentatie (C13, C21, D24)**: verouderde commentaar en docstrings rechtgezet.
+
+**Niet gedaan in dit blok:** C16 (tegengestelde conventie voor ontbrekende confidence), C17–C20,
+D7 (vlak kanaal onder het U-Net), D14 (numeriek hypnogram), D15 (trainingsscripts), D21
+(inerte knoppen onder het U-Net), D25 (NSRR-vraag, voor de eigenaar).
+
 ## Niet gedaan
 
 - `unit`-parameter voor `detect_arousals` (raakt de LGBM-kenmerken, dus de detectie).

@@ -54,12 +54,12 @@
 
 ### Testing
 - **Smoke tests only in CI:** `pytest` runs basic imports; algorithmic validation separate
-- **Validation scripts:** `scripts/validate_ptt_sn3.py` for external datasets
+- **Validation scripts:** `scripts/validate_mesa.py` for external datasets
 - **CI matrix:** Python 3.9-3.12 on Ubuntu with MNE system deps
 
 ### Dependencies
 - **Core:** `numpy>=1.21`, `scipy>=1.7`, `mne>=1.5`
-- **Optional:** `yasa>=0.6`, `lightgbm>=3.0` for full features
+- **Optional:** `yasa>=0.6`, `lightgbm>=4.0` for full features
 - **No GPU required:** Pure CPU signal processing
 
 ### Code Style

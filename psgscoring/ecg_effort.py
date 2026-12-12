@@ -25,7 +25,6 @@ from scipy.signal import butter, sosfiltfilt, find_peaks, welch
 # QRS blanking
 QRS_BLANKING_MS       = 80          # ms to blank around each R-peak
 QRS_REFRACTORY_MS     = 200         # minimum R-R interval (300 bpm max)
-QRS_SEARCH_WINDOW_S   = 0.15        # s window for R-peak refinement
 
 # Spectral thresholds
 CARDIAC_BAND_HZ       = (0.8, 2.5)  # cardiac pulsation band (default)

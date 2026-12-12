@@ -28,26 +28,15 @@ classification.
 
 This test file:
     1. Tests that ``single_channel_fallback_classify`` works correctly in
-       isolation (it already does).
-    2. Tests that ``classify_apnea_type`` is NOT YET quality-gate aware
-       (failing tests that document the bug — they will start passing
-       when Bug 2 is fixed in v0.3.001).
+       isolation.
+    2. Tests that ``classify_apnea_type`` consumes the quality gate.
 
-When Bug 2 is implemented in v0.3.001, the @pytest.mark.xfail tests here
-should become passing tests — an empirical signal that the integration
-is complete.
+History: the second group was written as xfail tests documenting the bug.
+The integration has since been implemented and they are ordinary
+regression tests now; nothing in this file is xfail any more.
 
 Run:
     pytest tests/test_bug2_classifier_quality_gate.py -v
-
-Expected output on current codebase:
-    - 4 tests PASS (fallback classifier works in isolation)
-    - 2 tests XFAIL (expected failure, bug not yet fixed)
-    - 0 tests FAIL
-
-Once v0.3.001 implements the classifier gate integration, the XFAIL
-tests will turn into XPASS (unexpected pass) → change @pytest.mark.xfail
-to regular test → they become regression tests.
 """
 import os
 import sys
@@ -176,20 +165,11 @@ class TestBug2ClassifierDoesNotConsumeGate:
     These tests document Bug 2: classify_apnea_type() does NOT accept or
     consume the RIP-pair quality gate output.
 
-    Currently marked @pytest.mark.xfail — they fail on the current
-    codebase because the integration is not yet implemented.
-
-    When Bug 2 is fixed in v0.3.001:
-        1. classify_apnea_type() gains a signal_quality parameter
-        2. When recommended_mode=='single-channel', it routes to
-           single_channel_fallback_classify() internally
-        3. These xfail tests become xpass
-        4. Remove @pytest.mark.xfail decorator
-        5. Tests become regression protection
+    Written as xfail tests when the integration was missing; it has been
+    implemented since and these are ordinary regression tests.
 
     The tests below use the index-case-like scenario: dead thorax, live
-    abdomen with an effort-absent apnea. The EXPECTED correct behaviour
-    (documented here, not yet achieved) is that the classifier should
+    abdomen with an effort-absent apnea. The expected behaviour is that the classifier should
     return 'central' because that is what the abdomen shows — it should
     NOT return 'obstructive' (the current 7-rule chain's default when
     effort looks absent but is actually unmeasurable).

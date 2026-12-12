@@ -8,6 +8,8 @@ No imports from other psgscoring modules.
 """
 
 from __future__ import annotations
+
+import re
 import hashlib
 import json
 import logging
@@ -174,7 +176,7 @@ def nonfinite_gap_epochs(data, sf, min_run_s: float = NONFINITE_GAP_MIN_S,
 # Modelidentiteit
 # ---------------------------------------------------------------------------
 
-#: Eén manifest voor de vier gebundelde modellen: bestand, sha256,
+#: Eén manifest voor de vijf gebundelde modellen: bestand, sha256,
 #: feature-namen, trainingsbron en bevriesdatum. ``arousal_unet.available``
 #: had als enige een checksumwacht; de twee LightGBM-boosters laadden elk
 #: bestand met de juiste naam, en de samenvatting zei nergens welk model er
@@ -359,6 +361,38 @@ def _channel_patterns() -> dict[str, list[str]]:
     return patterns
 
 
+# Korte kin-EMG-tokens die als deelwoord in andere kanaalnamen zitten
+# ("Movement", "Statement", "Skin Temp", "Akin"). Ze tellen alleen aan het
+# begin van een woord; "submental" blijft een kin-EMG. Codelezing 11-12-2026 (D12).
+_WORD_START_TOKENS = {"emg": ("kin", "ment")}
+# Voorvoegsels waarna het token wél een kin-EMG is: "Submental",
+# "Sousmental", "Onderkin", "Unterkinn", "Linkerkin", "LKin", "RMent".
+_WORD_START_PREFIXES = ("sub", "sous", "supra", "inter", "onder", "unter",
+                        "boven", "linker", "rechter", "l", "r")
+
+
+def _only_prefixes(voor: str) -> bool:
+    """Bestaat `voor` volledig uit toegestane voorvoegsels ("l" + "sub")?"""
+    if not voor:
+        return True
+    return any(voor.startswith(pre) and _only_prefixes(voor[len(pre):])
+               for pre in _WORD_START_PREFIXES)
+
+
+def _token_matches(pat: str, name_lc: str, role: str) -> bool:
+    """Substring-match, behalve voor de korte tokens in `_WORD_START_TOKENS`."""
+    if pat not in _WORD_START_TOKENS.get(role, ()):
+        return pat in name_lc
+    for m in re.finditer(re.escape(pat), name_lc):
+        i = m.start()
+        j = i
+        while j > 0 and name_lc[j - 1].isalpha():
+            j -= 1
+        if _only_prefixes(name_lc[j:i]):     # leeg = begin van een woord
+            return True
+    return False
+
+
 def detect_channels(ch_names: list[str]) -> dict[str, str]:
     """
     Pattern-match EDF channel names to functional roles.
@@ -393,7 +427,7 @@ def detect_channels(ch_names: list[str]) -> dict[str, str]:
         for pat in patterns:
             match = next(
                 (orig for lc, orig in ch_lower.items()
-                 if pat in lc and orig not in blocked),
+                 if _token_matches(pat, lc, ch_type) and orig not in blocked),
                 None,
             )
             if match:

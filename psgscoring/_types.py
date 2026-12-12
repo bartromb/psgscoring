@@ -325,6 +325,8 @@ class AHIInterval(TypedDict, total=False):
     robustness_grade: str         # "A" | "B" | "C"
     robustness_label: str
     primary_profile: str          # the name the caller passed
+    headline_ahi: float           # the final ahi_total, after every later step
+    headline_in_interval: bool    # whether that lies inside `interval`
     error: str                    # only when the computation failed
 
 

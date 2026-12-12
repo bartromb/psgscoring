@@ -501,8 +501,7 @@ def postprocess_respiratory_events(
         n_mixed_decomposed : int
         n_mixed_to_central : int
         central_instability : dict
-        cai_standard : float — standard CAI
-        cai_decomposed : float — CAI after decomposition
+        cai_change : int — change in the number of central events
     """
     result = {
         "events": events,

@@ -12,7 +12,7 @@ help:
 	@echo "  make clean            Remove build / cache artefacts"
 
 install:
-	pip install -e ".[test]"
+	pip install -e ".[test,ml]"
 
 install-plot:
 	pip install -e ".[plot]"

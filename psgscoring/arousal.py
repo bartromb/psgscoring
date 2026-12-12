@@ -38,27 +38,52 @@ logger = logging.getLogger("psgscoring.arousal")
 
 # ═══════════════════════════════════════════════════════════════
 # v0.9.8: LightGBM candidate-level re-classifier
-# Enabled per request via env var YASAFLASKIFIED_AROUSAL_LGBM=1.
+# Chosen by the profile (`arousal_detector`); the env vars
+# PSGSCORING_AROUSAL_DETECTOR and, for old installations,
+# YASAFLASKIFIED_AROUSAL_LGBM still override it.
 # When enabled, detect_arousals runs with permissive thresholds
 # (ratio=1.2, abrupt=1.0) to maximise candidate recall, then
 # filters surviving candidates with a LightGBM model trained on
 # MESA q∈{5,6} (n_subj=653, ~562k candidates) at probability
 # threshold AROUSAL_LGBM_THRESHOLD (module default 0.60; the pipeline passes
 # the profile value: 0.70, or 0.80 on the generic-derivation path).
-# Backward-compat: when the env var is absent or "0", behaviour is
-# bit-identical to the v0.8.40 rule-based detector.
+# With the classifier off (or when LightGBM is not installed) the
+# rule-based detector runs; `summary.detector` then says "rules".
 # ═══════════════════════════════════════════════════════════════
 
 AROUSAL_LGBM_MODEL_PATH = os.environ.get(
     "PSGSCORING_AROUSAL_LGBM_MODEL",
     str(Path(__file__).with_name("data") / "arousal_classifier_v3.txt"),
 )
-AROUSAL_LGBM_THRESHOLD = float(
-    os.environ.get(
-        "PSGSCORING_AROUSAL_LGBM_THRESHOLD",
-        os.environ.get("YASAFLASKIFIED_AROUSAL_LGBM_THRESHOLD", "0.60"),
-    )
-)
+def _env_threshold(default: float = 0.60) -> float:
+    """De LGBM-drempel uit de omgeving; een typfout breekt de import niet.
+
+    Codelezing 11-12-2026 (D22): hier stond een kale ``float(os.environ[...])``
+    op moduleniveau, waardoor ``PSGSCORING_AROUSAL_LGBM_THRESHOLD=0,6`` elke
+    ``import psgscoring`` liet mislukken.
+    """
+    # De namen staan hier letterlijk: tests/test_env_overrides_reachable.py
+    # zoekt in de broncode waar elke vlag gelezen wordt.
+    for naam, ruw in (
+        ("PSGSCORING_AROUSAL_LGBM_THRESHOLD",
+         os.environ.get("PSGSCORING_AROUSAL_LGBM_THRESHOLD")),
+        ("YASAFLASKIFIED_AROUSAL_LGBM_THRESHOLD",
+         os.environ.get("YASAFLASKIFIED_AROUSAL_LGBM_THRESHOLD")),
+    ):
+        if ruw is None:
+            continue
+        try:
+            return float(ruw)
+        except ValueError:
+            import warnings
+            warnings.warn(
+                f"{naam}={ruw!r} is geen getal; standaard {default} aangehouden",
+                RuntimeWarning, stacklevel=2)
+            return default
+    return default
+
+
+AROUSAL_LGBM_THRESHOLD = _env_threshold()
 # Permissive candidate-stage thresholds used only in hybrid mode.
 # v0.23.1: minimale samplefrequentie voor het hybride pad.
 #
@@ -449,7 +474,6 @@ POST_RESP_WINDOW_S    = 15.0
 # De 5 s is het oude rapportagevenster (`window_pre_s`), hier als constante
 # bewaard zodat het werkpunt geen eigen getal draagt.
 AROUSAL_PRE_RESP_WINDOW_S = 5.0
-RERA_FLOW_LIMIT_THR   = 0.80    # flow 80–100% = flow-limitatie (plateau)
 RERA_MIN_DUR_S        = 10.0    # ≥10s flow-limitatie voor RERA
 #: Koppelvenster voor RERA's. Stond hardgecodeerd op 10,0 in `detect_reras` en
 #: op 15,0 in `_compute_rera_rdi` -- twee getallen voor dezelfde vraag, die
@@ -462,7 +486,6 @@ SIGMA_BAND            = (12, 15)   # Slaapspindels — UITSLUITEN uit arousal
 THETA_BAND            = (4, 8)     # v0.8.11: NIEUW — theta-shift arousals
 BETA_BAND             = (16, 30)   # >16 Hz (AASM definitie)
 DELTA_BAND            = (0.5, 4)
-ALPHA_BAND            = (8, 13)    # Breed alpha (voor backward compat in stats)
 
 #: AASM v3 V.A.1 noemt "alpha" zonder versmalling; conventioneel 8-13 Hz. Onze
 #: 8-11 is een tweede spindelbeveiliging bovenop Check C, die per event al
@@ -726,12 +749,14 @@ def detect_arousals(eeg_data: np.ndarray, sf: float,
 
     In REM: + EMG toename ≥1s.
 
-    v0.9.8: when YASAFLASKIFIED_AROUSAL_LGBM=1 is set, the candidate
-    stage runs with permissive thresholds (ratio=1.2, abrupt=1.0) and
-    surviving candidates are filtered post-hoc by a LightGBM
-    re-classifier at threshold AROUSAL_LGBM_THRESHOLD (default 0.60).
-    Backward-compat: with the env var unset the function is
-    bit-identical to the rule-based v0.8.40 detector.
+    v0.9.8: with the LightGBM classifier on (profile field
+    ``arousal_detector``, or the env override), the candidate stage runs
+    with permissive thresholds (ratio=1.2, abrupt=1.0) and surviving
+    candidates are filtered post-hoc by a LightGBM re-classifier. The
+    threshold comes from the caller (the pipeline passes the profile
+    value, 0.70 or 0.80); AROUSAL_LGBM_THRESHOLD (0.60) is only the
+    fallback for a direct call. With the classifier off the rule-based
+    detector runs.
 
     v0.23.0 (``spectral_shift=True``, opt-in): the power criterion is
     replaced by a criterion on the FAST-BAND FRACTION
@@ -2191,8 +2216,30 @@ def correlate_arousals_to_respiratory(
     }
     try:
         if not arousals or not resp_events:
+            # Codelezing 11-12-2026 (D13): zonder respiratoire events is elke
+            # arousal spontaan. Hier kwam een lege samenvatting terug met nul
+            # arousals, en kregen de events geen `type`.
+            spont = []
+            for ar in (arousals or []):
+                ar_copy = dict(ar)
+                ar_copy["linked_event"] = None
+                ar_copy["arousal_latency_s"] = None
+                ar_copy["type"] = "spontaneous"
+                spont.append(ar_copy)
+            result["spontaneous_arousals"] = spont
+            result["resp_events_with_arousal"] = [
+                {**ev, "had_arousal": False, "arousal_latency_s": None}
+                for ev in (resp_events or [])]
+            summ = _empty_correlation_summary()
+            summ["n_spontaneous_arousals"] = len(spont)
+            summ["n_total_arousals"] = len(spont)
+            summ["pct_spontaneous"] = 100 if spont else 0
+            summ["n_resp_events_total"] = len(resp_events or [])
+            summ["clinical_interpretation"] = _interpret_arousal_coupling(
+                0, len(spont), 0, len(resp_events or []), None)
+            result["summary"] = summ
+            result["arousals_annotated"] = spont
             result["success"] = True
-            result["summary"] = _empty_correlation_summary()
             return result
 
         # Markeer arousals als respiratoir indien ze binnen venster vallen
@@ -2311,7 +2358,9 @@ def correlate_arousals_to_respiratory(
 def _empty_correlation_summary() -> dict:
     return {
         "n_respiratory_arousals": 0, "n_spontaneous_arousals": 0,
-        "n_total_arousals": 0, "pct_respiratory": 0,
+        "n_total_arousals": 0, "pct_respiratory": 0, "pct_spontaneous": 0,
+        "avg_arousal_latency_s": None, "min_arousal_latency_s": None,
+        "max_arousal_latency_s": None,
         "n_resp_events_total": 0, "n_resp_events_with_arousal": 0,
         "pct_events_with_arousal": 0, "by_event_type": {},
         "clinical_interpretation": [],
@@ -2408,6 +2457,14 @@ def detect_reras(
 ) -> dict:
     """
     Detecteer RERAs conform AASM, Sectie 3E.
+
+    LET OP (codelezing 11-12-2026, D10): deze functie vindt in de praktijk
+    niets. De flatness-maat ligt per constructie tussen 0,75 en 1 en een
+    plateau geeft juist een waarde dicht bij 1, dus de toets ``< 0.80``
+    selecteert hooguit spitse toppen. De RERA's en de RDI op het verslag
+    komen uit ``pipeline._compute_rera_rdi``, niet hieruit. De functie blijft
+    staan voor wie hem importeert; het criterium is niet hersteld omdat dat
+    de telling verandert en dus eerst gemeten moet worden.
 
     RERA = sequentie van ademhalingen met:
       1. Toenemende inspiratoire inspanning (flow plateau of crescendo-effort)
@@ -2644,7 +2701,8 @@ def run_arousal_respiratory_analysis(
 
     Parameters
     ----------
-    eeg_data    : primair EEG-kanaal (al geselecteerd, in μV)
+    eeg_data    : primair EEG-kanaal (al geselecteerd; de pipeline levert volt,
+                  de detector is schaalvrij)
     sf_eeg      : samplefrequentie EEG
     flow_data   : luchtstroom-signaal (voor RERA)
     flow_norm   : genormaliseerde luchtstroom (0–1, voor RERA)

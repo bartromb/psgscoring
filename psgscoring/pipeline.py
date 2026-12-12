@@ -15,7 +15,7 @@ run_pneumo_analysis
   ├─ spo2.analyze_spo2
   ├─ ancillary.analyze_position / heart_rate / snore / detect_cheyne_stokes
   ├─ plm.analyze_plm
-  ├─ [arousal_analysis.run_arousal_respiratory_analysis]   <- optional
+  ├─ arousal.run_arousal_respiratory_analysis   (als er EEG is)
   └─ respiratory.reinstate_rule1a_arousal_hypopneas
 """
 
@@ -27,7 +27,7 @@ import re
 
 import numpy as np
 
-from .utils import channel_map_from_user, is_sleep
+from .utils import _token_matches, channel_map_from_user, is_sleep
 from .constants import EPOCH_LEN_S
 from .signal import (
     compute_dynamic_baseline, preprocess_flow,
@@ -2146,6 +2146,7 @@ def run_pneumo_analysis(
     # Run last, after every summary recompute + central/CSR reclassification, so
     # the fields survive and reflect the final events. None of these touch the
     # AHI / OSAS grade (golden regression stays byte-identical).
+    _annotate_interval_headline(output)                # kop-AHI tegenover het interval
     _compute_dual_ahi(output, profile)                 # A1: Rule 1A vs 1B (4%) AHI
     _annotate_csr_density(output, hypno,               # A2: CSR density criterion G.1(b)
                           artifact_epochs=(artifact_epochs if _tst_art else None))
@@ -2830,7 +2831,10 @@ def _resolve_emg_name(raw, ch) -> str | None:
             u = c.upper()
             if any(_tok in u for _tok in _LEG_LABEL_TOKENS):
                 continue
-            if any(p in u for p in ("CHIN", "MENT", "KIN", "EMG")):
+            # Zelfde regel als utils.detect_channels: "kin" en "ment" alleen
+            # aan het begin van een woord (niet "Movement" of "Skin Temp").
+            if any(_token_matches(p, c.lower(), "emg")
+                   for p in ("chin", "ment", "kin", "emg")):
                 name = c
                 break
     return name if (name and name in raw.ch_names) else None
@@ -3414,14 +3418,42 @@ def _compute_dual_ahi(output: dict, profile: dict) -> None:
         logger.warning("[pneumo] dual-AHI computation failed: %s", e)
 
 
+def _annotate_interval_headline(output: dict) -> None:
+    """Zet de definitieve kop-AHI naast het AHI-interval.
+
+    Codelezing 11-12-2026 (C11): de arm "standard" van het interval is de
+    momentopname van de eerste detectiestap; latere stappen (tweede sensorpas,
+    herclassificatie, nabewerking) kunnen de kop-AHI nog verschuiven. Het
+    interval zelf blijft staan zoals het berekend is; hier komt alleen bij
+    wat de kop-AHI uiteindelijk is en of die binnen het interval valt.
+    """
+    try:
+        iv = output.get("ahi_interval")
+        if not isinstance(iv, dict) or "error" in iv:
+            return
+        grenzen = iv.get("interval")
+        ahi = ((output.get("respiratory") or {}).get("summary") or {}).get("ahi_total")
+        if ahi is None or not grenzen or len(grenzen) != 2 or None in grenzen:
+            return
+        kop = round(float(ahi), 1)
+        binnen = bool(float(grenzen[0]) <= kop <= float(grenzen[1]))
+        iv["headline_ahi"] = kop
+        iv["headline_in_interval"] = binnen
+    except (TypeError, ValueError) as e:   # een extra veld mag de run niet breken
+        logger.warning("[pneumo] kop-AHI tegenover interval niet bepaald: %s", e)
+
+
 def _annotate_csr_density(output: dict, hypno: list,
                           artifact_epochs: list | None = None) -> None:
     """A2: add the AASM v3 Cheyne-Stokes *density* criterion G.1(b) — ≥5 central
     apneas/hypopneas per hour of sleep over ≥2 h of monitoring — on top of the
     existing crescendo/decrescendo periodicity criterion G.1(a). Output-additive.
 
-    De uren slaap zijn dezelfde noemer als de AHI (tst_hours, artefact-epochs
-    uitgesloten); de bewakingsduur blijft de hele opname.
+    De uren slaap volgen de vlag die de aanroeper meegeeft (`artifact_epochs`
+    alleen als de TST-artefactcorrectie aan staat). Op de profielen waar de
+    AHI-noemer `sleep` is, is dat dezelfde noemer als de AHI; op `mesa_shhs`
+    en `chicago_1999` (noemer `artifact_free_sleep`) kan hij afwijken
+    (codelezing 11-12-2026, C13; niet gewijzigd, de profielen zijn bevroren).
     """
     try:
         csr = output.get("cheyne_stokes", {})

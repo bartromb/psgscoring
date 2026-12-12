@@ -255,9 +255,11 @@ def test_the_index_divides_by_sleep_hours():
     """Eén uur slaap, tien bewegingen in reeks -> ongeveer tien per uur."""
     r = _run(_reeks(10, start=200, interval=20))
     s = r["summary"]
-    if s.get("n_plm"):
-        verwacht = s["n_plm"] / (DUR_S / 3600)
-        assert s["plm_index"] == pytest.approx(verwacht, rel=0.02)
+    # Codelezing 11-12-2026 (D16): hier stond `if s.get("n_plm"):`, waardoor
+    # de toets ook slaagde als er geen enkele PLM gevonden werd.
+    assert s["n_plm"] >= 8
+    verwacht = s["n_plm"] / (DUR_S / 3600)
+    assert s["plm_index"] == pytest.approx(verwacht, rel=0.02)
 
 
 # ─────────────────────────────────────────────────────────────
