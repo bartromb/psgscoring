@@ -521,8 +521,12 @@ def _rapport(uit: dict) -> str:
         L += ["", f"## gepaard {k} − base"]
         for m in ("project", "onset"):
             p = P[m]
+            # Geen geneste aanhalingstekens in de f-string: dat leest pas
+            # Python 3.12, en het pakket belooft 3.9.
+            _wp = p['wilcoxon_p']
+            _wp_txt = _f(_wp, 4) if _wp is None or _wp >= 1e-4 else format(_wp, '.1e')
             L.append(f"- {m}: ΔF1 gemiddeld {_f(p['mean_dF1'])}, mediaan {_f(p['median_dF1'])}; "
-                     f"beter/slechter/gelijk {p['beter']}/{p['slechter']}/{p['gelijk']}; Wilcoxon p={_f(p['wilcoxon_p'], 4) if p['wilcoxon_p'] is None or p['wilcoxon_p'] >= 1e-4 else f'{p['wilcoxon_p']:.1e}'}")
+                     f"beter/slechter/gelijk {p['beter']}/{p['slechter']}/{p['gelijk']}; Wilcoxon p={_wp_txt}")
         L.append("")
         L.append("| tertiel ref-index | n | bereik /u | F1 base | F1 arm | ΔF1 | beter | bias base | bias arm | count-ratio base | count-ratio arm |")
         L.append("|---|---|---|---|---|---|---|---|---|---|---|")

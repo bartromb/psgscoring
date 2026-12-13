@@ -206,7 +206,8 @@ def rapport(rows, titel):
     if not paren:
         print("    geen gematchte paren")
         return
-    print(f"    {'ref \\\\ algo':>14s}" + "".join(f"{a:>13s}" for a in ALGO_TYPES)
+    _kop = "ref \\\\ algo"   # geen backslash in een f-string-uitdrukking (3.9–3.11)
+    print(f"    {_kop:>14s}" + "".join(f"{a:>13s}" for a in ALGO_TYPES)
           + f"{'totaal':>9s}")
     for rt in REF_TYPES:
         rij = [sum(1 for a, b in paren if b == rt and a == at) for at in ALGO_TYPES]

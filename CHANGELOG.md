@@ -176,6 +176,19 @@ alleen de verschillen die hieronder staan.
 D7 (vlak kanaal onder het U-Net), D14 (numeriek hypnogram), D15 (trainingsscripts), D21
 (inerte knoppen onder het U-Net), D25 (NSRR-vraag, voor de eigenaar).
 
+## Nazorg na de eerste push (12-12-2026) — CI was rood op twee punten
+
+- **Golden-basislijn opnieuw gezegend, alleen op `resp.rdi`.** Zeven van de negen synthetische
+  gevallen hadden `rdi` als getal en geven nu `None`: dat is de wijziging van blok 3 (RDI leeg
+  zonder arousalbron, `rera_measured` False). `cms_arousal` (arousals extern meegegeven) en
+  `arousal_autodetect_breath` zijn ongewijzigd. Geen ander veld verschilt. De golden-toets draait
+  alleen met `PSGSCORING_GOLDEN=1` en was bij blok 3 lokaal niet gedraaid; de eerdere zin "geen
+  event verandert op schone invoer" klopt, maar de basislijn had toen al herijkt moeten zijn.
+- **Twee scripts lazen alleen op Python 3.12** (geneste aanhalingstekens en een backslash in een
+  f-string): `scripts/arousal_unet_replicatie.py` en `scripts/subtype_agreement_mesa.py`. De nieuwe
+  toets die elk script ontleedt, viel daardoor op 3.9, 3.10 en 3.11. De uitvoer van beide scripts
+  is ongewijzigd. Alle 332 gevolgde Python-bestanden ontleden nu als 3.9.
+
 ## Niet gedaan
 
 - `unit`-parameter voor `detect_arousals` (raakt de LGBM-kenmerken, dus de detectie).

@@ -75,7 +75,7 @@
       "n_rejected_hypopneas": 0,
       "oahi_all": 18.9,
       "oahi_conf60": 18.9,
-      "rdi": 31.6,
+      "rdi": null,
       "rule1a_arousal_reinstated": 0,
       "rule1b_reinstated": 0,
       "success": true
@@ -140,7 +140,7 @@
       "n_rejected_hypopneas": 19,
       "oahi_all": 0.0,
       "oahi_conf60": 0.0,
-      "rdi": 0.0,
+      "rdi": null,
       "rule1a_arousal_reinstated": 0,
       "rule1b_reinstated": 0,
       "success": true
@@ -392,7 +392,7 @@
       "n_rejected_hypopneas": 0,
       "oahi_all": 18.9,
       "oahi_conf60": 18.9,
-      "rdi": 25.3,
+      "rdi": null,
       "rule1a_arousal_reinstated": 0,
       "rule1b_reinstated": 0,
       "success": true
@@ -475,7 +475,7 @@
       "n_rejected_hypopneas": 15,
       "oahi_all": 25.3,
       "oahi_conf60": 25.3,
-      "rdi": 25.3,
+      "rdi": null,
       "rule1a_arousal_reinstated": 0,
       "rule1b_reinstated": 0,
       "success": true
@@ -564,7 +564,7 @@
       "n_rejected_hypopneas": 0,
       "oahi_all": 18.9,
       "oahi_conf60": 18.9,
-      "rdi": 31.6,
+      "rdi": null,
       "rule1a_arousal_reinstated": 0,
       "rule1b_reinstated": 0,
       "success": true
@@ -635,7 +635,7 @@
       "n_rejected_hypopneas": 0,
       "oahi_all": 6.3,
       "oahi_conf60": 6.3,
-      "rdi": 12.6,
+      "rdi": null,
       "rule1a_arousal_reinstated": 0,
       "rule1b_reinstated": 0,
       "success": true
@@ -718,7 +718,7 @@
       "n_rejected_hypopneas": 15,
       "oahi_all": 25.3,
       "oahi_conf60": 25.3,
-      "rdi": 25.3,
+      "rdi": null,
       "rule1a_arousal_reinstated": 0,
       "rule1b_reinstated": 0,
       "success": true
