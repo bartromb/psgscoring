@@ -886,3 +886,166 @@ def resolve_pending_apneas(events, arousal_onsets, window_s=15.0):
             dropped.append(e)
     return kept, dropped, cc
 
+
+
+# ── Sensoruitval: bevestiging door een eigen desaturatie (18-12-2026) ─────────
+def _dropout_union(intervals, post_s):
+    """[[begin, duur], ...] -> gesorteerde, samengevoegde (begin, einde)-paren
+    met de herstelflank erbij."""
+    paren = sorted((float(a), float(a) + float(d) + float(post_s))
+                   for a, d in (intervals or []))
+    uit: list[list[float]] = []
+    for a, b in paren:
+        if uit and a <= uit[-1][1]:
+            uit[-1][1] = max(uit[-1][1], b)
+        else:
+            uit.append([a, b])
+    return uit
+
+
+def _in_dropout(t0, t1, blokken, min_frac=0.5):
+    """Ligt meer dan `min_frac` van [t0, t1] in de blokken?"""
+    duur = max(t1 - t0, 1e-9)
+    ov = sum(max(0.0, min(t1, b) - max(t0, a)) for a, b in blokken)
+    return ov > min_frac * duur
+
+
+def _event_sensors(e):
+    """Welke sensor(en) dit event dragen, als sleutels van `intervals`."""
+    if "hypopnea" in str(e.get("type", "")).lower():
+        return ("hypopnea",)
+    cor = e.get("corroboration")
+    if cor == "both":
+        return ("thermistor", "pressure")
+    if cor == "thermistor_only":
+        return ("thermistor",)
+    if cor == "pressure_only":
+        return ("pressure",)
+    return ("apnea",)
+
+
+def confirm_dropout_events(events, intervals, spo2, sf_spo2, hypno, *,
+                           drop_pct=3.0, post_win_s=45.0, post_s=15.0,
+                           only=None, epoch_len_s=30.0):
+    """Werkwijze ``confirm_desat`` van `flow_dropout_min_s`.
+
+    Een event waarvan ALLE dragende sensoren in uitval liggen (meer dan de
+    helft van zijn duur, herstelflank `post_s` inbegrepen) blijft alleen staan
+    met een eigen desaturatie:
+
+      * `desaturation_pct` >= `drop_pct`, en
+      * de desaturatie-episode die zijn nazoekvenster het sterkst overlapt is
+        nog van niemand: niet van een gewoon event, niet van een eerder
+        bevestigd uitval-event. Zonder herkenbare episode geldt alleen de
+        eerste voorwaarde.
+
+    `intervals`: dict met [[begin, duur], ...] per sleutel "thermistor",
+    "pressure" (apneus met `corroboration`), "apnea" (apneus zonder) en
+    "hypopnea". Een ontbrekende sleutel is een sensor zonder uitval.
+    `only`: "apnea" of "hypopnea" beperkt de pas tot dat eventtype (de andere
+    events blijven staan en tellen niet mee als drager van een desaturatie).
+
+    Bevestigde events krijgen ``dropout_confirmation="desaturation"`` en worden
+    in een latere pas niet opnieuw beoordeeld.
+
+    Returns (behouden, vervallen, telling).
+    """
+    stats = {"n_in_dropout": 0, "n_confirmed": 0, "n_dropped": 0,
+             "n_no_desaturation": 0, "n_desaturation_taken": 0,
+             "n_desaturations": 0, "only": only}
+    blokken = {k: _dropout_union(v, post_s) for k, v in (intervals or {}).items()}
+    if not events or not any(blokken.values()):
+        return list(events or []), [], stats
+
+    def _is_hyp(e):
+        return "hypopnea" in str(e.get("type", "")).lower()
+
+    def _meedoen(e):
+        return only is None or (only == "hypopnea") == _is_hyp(e)
+
+    def _span(e):
+        t0 = float(e.get("onset_s") or 0.0)
+        return t0, t0 + float(e.get("duration_s") or 0.0)
+
+    def _nodig(e):
+        if e.get("dropout_confirmation") or not _meedoen(e):
+            return False
+        t0, t1 = _span(e)
+        return all(_in_dropout(t0, t1, blokken.get(s) or [])
+                   for s in _event_sensors(e))
+
+    # Desaturatie-episodes in slaap, zoals limit_events_per_desaturation.
+    d_start = d_end = np.array([])
+    if spo2 is not None and len(spo2) and sf_spo2:
+        from .spo2 import detect_desaturations
+        slaap = np.zeros(len(spo2), dtype=bool)
+        for ep, st in enumerate(hypno or []):
+            if st in ("N1", "N2", "N3", "R"):
+                a = int(ep * epoch_len_s * sf_spo2)
+                b = int((ep + 1) * epoch_len_s * sf_spo2)
+                if a < len(slaap):
+                    slaap[a:min(b, len(slaap))] = True
+        if slaap.any():
+            ds = detect_desaturations(np.asarray(spo2, dtype=float),
+                                      float(sf_spo2), slaap, drop_pct=drop_pct)
+            d_start = np.array([float(d["onset_s"]) for d in ds])
+            d_end = d_start + np.array([float(d["duration_s"]) for d in ds])
+    stats["n_desaturations"] = int(d_start.size)
+
+    def _episode(e):
+        if not d_start.size:
+            return None
+        t0, t1 = _span(e)
+        ov = np.minimum(d_end, t1 + post_win_s) - np.maximum(d_start, t0)
+        return int(ov.argmax()) if ov.max() > 0 else None
+
+    def _diepte(e):
+        v = e.get("desaturation_pct")
+        return None if v is None else float(v)
+
+    nodig = [_nodig(e) for e in events]
+    bezet: set[int] = set()
+    for e, n in zip(events, nodig):
+        if n or not _meedoen(e):
+            continue
+        d = _diepte(e)
+        if d is not None and d >= drop_pct:
+            k = _episode(e)
+            if k is not None:
+                bezet.add(k)
+
+    behouden, vervallen = [], []
+    volgorde = sorted(range(len(events)),
+                      key=lambda i: float(events[i].get("onset_s") or 0.0))
+    lot: dict[int, bool] = {}
+    for i in volgorde:
+        if not nodig[i]:
+            continue
+        e = events[i]
+        stats["n_in_dropout"] += 1
+        d = _diepte(e)
+        if d is None or d < drop_pct:
+            stats["n_no_desaturation"] += 1
+            lot[i] = False
+            continue
+        k = _episode(e)
+        if k is not None and k in bezet:
+            stats["n_desaturation_taken"] += 1
+            lot[i] = False
+            continue
+        if k is not None:
+            bezet.add(k)
+        lot[i] = True
+    for i, e in enumerate(events):
+        if i not in lot:
+            behouden.append(e)
+        elif lot[i]:
+            e["dropout_confirmation"] = "desaturation"
+            behouden.append(e)
+            stats["n_confirmed"] += 1
+        else:
+            v = dict(e)
+            v["reject_reason"] = "sensor_dropout_unconfirmed"
+            vervallen.append(v)
+            stats["n_dropped"] += 1
+    return behouden, vervallen, stats

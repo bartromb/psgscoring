@@ -867,6 +867,26 @@ class PostProcessingRules:
     Verschil met `flow_gap_scale_free`: dat veld kijkt naar stukken vanaf
     10 s en neemt dus ook echte apneus weg; het is nooit geijkt."""
 
+    flow_dropout_mode: str = "exclude"
+    """Wat er met een uitvalblok gebeurt; alleen gelezen als
+    `flow_dropout_min_s` gezet is.
+
+    ``"exclude"`` (het gedrag sinds 14-11-2026): het blok doet niet mee aan de
+    eventdetectie op dat kanaal.
+
+    ``"confirm_desat"`` (18-12-2026): de detectie loopt ongemoeid door. Een
+    event waarvan ALLE dragende sensoren op dat moment in uitval liggen, blijft
+    alleen staan als er een eigen desaturatie van minstens
+    `desaturation_drop_pct` bij hoort; een desaturatie bevestigt hoogstens één
+    zulk event en geen event als een gewoon event haar al draagt. Dragende
+    sensor: bij een apneu de sensor(en) die haar zagen (`corroboration`), bij
+    een hypopnee het hypopneekanaal. Zie `postprocess.confirm_dropout_events`.
+
+    Aanleiding (20 klinische nachten, 17-12-2026): uitsluiten haalde op vier
+    nachten honderden thermistorapneus weg bij een lage ODI, maar op een nacht
+    met een ODI van 60 ook 98 events waarvan 91 met een desaturatie (AHI 61,6
+    naar 44,2). Niet gevalideerd; default blijft ``"exclude"``."""
+
     flow_gap_scale_free: bool = False
     """Beoordeel signaaluitval op de flow schaalvrij in plaats van absoluut.
 

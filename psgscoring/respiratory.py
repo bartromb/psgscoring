@@ -166,6 +166,10 @@ def _breath_rhythm(seg: np.ndarray, sf: float) -> float:
     return max(0.0, min(1.0, best))
 
 
+#: Werkwijzen van `flow_dropout_min_s`; zie `PostProcessingRules.flow_dropout_mode`.
+FLOW_DROPOUT_MODES = frozenset({"exclude", "confirm_desat"})
+
+
 def _sensor_dropout_mask(
     flow_data: np.ndarray,
     sf: float,
@@ -745,6 +749,11 @@ def detect_respiratory_events(
         raise ValueError(
             f"FLOW_DROPOUT_MIN_S ({_drop_min}) moet boven de maximale apneuduur "
             f"({_prof.get('APNEA_MAX_DUR_S', APNEA_MAX_DUR_S)} s) liggen")
+    _drop_mode = str(_prof.get("FLOW_DROPOUT_MODE") or "exclude")
+    if _drop_mode not in FLOW_DROPOUT_MODES:
+        raise ValueError(
+            f"FLOW_DROPOUT_MODE ({_drop_mode!r}) is geen bekende werkwijze "
+            f"({', '.join(sorted(FLOW_DROPOUT_MODES))})")
     try:
         # ── Niet-eindige samples (codelezing 11-12-2026) ──
         # Tien NaN-samples in het flowkanaal gaven AHI 0,0 "normal" met
@@ -937,6 +946,11 @@ def detect_respiratory_events(
         # sensor, geen reeks apneus. Zie `_sensor_dropout_mask`.
         _DROP_MIN = sp.get("FLOW_DROPOUT_MIN_S")
         _DROP_MIN = float(_DROP_MIN) if _DROP_MIN is not None else None
+        # Werkwijze (18-12-2026): "exclude" haalt het uitvalstuk uit de
+        # detectie; "confirm_desat" laat de detectie ongemoeid en meldt alleen
+        # de blokken, waarna de pijplijn per event een eigen desaturatie eist
+        # (postprocess.confirm_dropout_events).
+        _DROP_EXCL = str(sp.get("FLOW_DROPOUT_MODE") or "exclude") == "exclude"
         # v0.5.1: profile-tunable baseline window/percentile
         _BL_WIN_S  = sp.get("BASELINE_WINDOW_S", 300)
         _BL_PCT    = sp.get("BASELINE_PERCENTILE", 95.0)
@@ -961,7 +975,7 @@ def detect_respiratory_events(
         _PHASE_SPLIT = str(sp.get("BREATH_PHASE_SPLIT", "midpoint"))
         _pre_key = "|".join(str(x) for x in (
             _ENV_KEY, _BL_WIN_S, _BL_PCT, int(_gap_sf), int(_FORCE_LIN),
-            _PHASE_SPLIT, _DROP_MIN,
+            _PHASE_SPLIT, _DROP_MIN, int(_DROP_EXCL),
             # Codelezing 11-12-2026 (C12): deze twee voorbewerkingsvelden
             # ontbraken; een sweep-arm erfde dan de waarde van het profiel
             # dat de cache het eerst vulde.
@@ -1110,7 +1124,8 @@ def detect_respiratory_events(
         if _DROP_MIN is not None:
             _drop_ap, _iv_ap, _inf_ap = _sensor_dropout_mask(
                 flow_data, sf_flow, _DROP_MIN, ref_mask=_slaap_ap, return_info=True)
-            gap_mask_ap = gap_mask_ap | _drop_ap
+            if _DROP_EXCL:
+                gap_mask_ap = gap_mask_ap | _drop_ap
             _kanaal_ap = {
                 "n": len(_iv_ap), "total_s": round(sum(d for _, d in _iv_ap), 1),
                 "sleep_s": round(float(np.count_nonzero(_drop_ap & _slaap_ap)) / sf_flow, 1),
@@ -1118,6 +1133,7 @@ def detect_respiratory_events(
                 "n_flat_blocks": _inf_ap["n_flat_blocks"], "n_rhythm_kept": _inf_ap["n_rhythm_kept"]}
             result["flow_dropout"] = {
                 "min_s": _DROP_MIN, "post_s": 15.0, "rhythm_min": 0.35,
+                "mode": "exclude" if _DROP_EXCL else "confirm_desat",
                 "apnea_channel": _kanaal_ap,
                 "hypopnea_channel": dict(_kanaal_ap, same_channel=True)}
             if _iv_ap:
@@ -1135,7 +1151,8 @@ def detect_respiratory_events(
             if _DROP_MIN is not None:
                 _drop_hy, _iv_hy, _inf_hy = _sensor_dropout_mask(
                     hypop_flow, sf_hy, _DROP_MIN, ref_mask=sleep_mask_hy, return_info=True)
-                gap_mask_hy = gap_mask_hy | _drop_hy
+                if _DROP_EXCL:
+                    gap_mask_hy = gap_mask_hy | _drop_hy
                 result["flow_dropout"]["hypopnea_channel"] = {
                     "n": len(_iv_hy), "total_s": round(sum(d for _, d in _iv_hy), 1),
                     "sleep_s": round(float(np.count_nonzero(_drop_hy & sleep_mask_hy)) / sf_hy, 1),

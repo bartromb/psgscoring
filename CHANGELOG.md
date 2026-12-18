@@ -1,3 +1,28 @@
+# Nog niet uitgebracht — sensoruitval: werkwijze `confirm_desat` (18-12-2026)
+
+Geen versieverhoging, geen gewijzigde standaard. Nieuw profielveld `flow_dropout_mode`
+(`"exclude"` = het bestaande gedrag; alleen gelezen als `flow_dropout_min_s` gezet is, en dat
+staat op elk profiel uit). `"confirm_desat"`: de detectie loopt ongemoeid door; een event waarvan
+alle dragende sensoren in uitval liggen blijft alleen staan met een eigen desaturatie, en een
+desaturatie bevestigt hoogstens een zulk event (`postprocess.confirm_dropout_events`; apneus voor
+stap 7b, hypopneeen in stap 8b2). Uitvoer: `flow_dropout["mode"]`, `["confirmation"]`,
+`["dropped"]`, en op het event `dropout_confirmation`. 17 toetsen
+(`tests/test_flow_dropout_confirm.py`); de bevroren profielen dragen het veld met `"exclude"`.
+
+Aanleiding: 20 klinische nachten (17-12-2026) waar uitsluiten op een nacht met een ODI van 60
+98 events wegnam waarvan 91 met een desaturatie.
+
+Gemeten op 149 MESA-nachten die niet eerder voor dit veld gebruikt zijn, `aasm_v3_breath_dual`,
+vooraf vastgelegd, onafhankelijk nagerekend
+(`/srv/PROJECTS/psgscoring-metingen/flow_dropout_confirm_mesa_20261218/`): tegen uit dF1 +0,0040
+(p 0,016; zonder de drie beste nachten p 0,06), MAE 6,99 naar 6,51, treffers −89 tegen valse
+events −569 (uitsluiten: −232 tegen −838), hoogste tertiel onveranderd (MAE 9,01 naar 8,99;
+uitsluiten 9,22), onderclassificatie gelijk. De vier punten zijn gehaald, het effect is klein en
+wordt door weinig nachten gedragen. De regel verlaagt alleen en de bias schuift van nul weg
+(−0,66 naar −1,40); bij een referentie-AHI vanaf 30 vervallen 161 events waarvan 130 met een
+desaturatie die al bezet was. MESA heeft vooral uitval op de neusdruk; het kliniekprobleem
+(thermistor) is hiermee niet gemeten.
+
 # Nog niet uitgebracht — codelezing 11-12-2026, blok 3: stille foute getallen
 
 Geen versieverhoging. Bevindingen: deel C 1–3, 7–10, 14, 15 en deel D 1, 3, 4, 6, 8, 11 van de

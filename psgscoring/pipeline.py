@@ -806,6 +806,29 @@ def run_pneumo_analysis(
                     _cd["n_both"], _cd["n_thermistor_only"],
                     _cd["n_pressure_only"], _cd["n_kept"])
 
+    # ── Sensoruitval, werkwijze confirm_desat: fase 1, de apneus ──────────
+    # Vóór stap 7b: een vervallen apneu mag daar geen hypopnee meer
+    # verdringen. De hypopneeën volgen in stap 8b2, op de definitieve lijst.
+    _drop_iv = _dropout_sensor_intervals(
+        resp, _second, apnea_flow is flow_therm_data)
+    if _drop_iv is not None and resp.get("success"):
+        from .postprocess import confirm_dropout_events
+        _kept, _weg, _ds = confirm_dropout_events(
+            resp.get("events", []) or [], _drop_iv, spo2_data,
+            sf_spo2 or sf_flow or 1.0, hypno, only="apnea",
+            drop_pct=float(profile.get("DESATURATION_DROP_PCT", 3.0)),
+            post_win_s=float(profile.get("POST_EVENT_WINDOW_S", 45.0)),
+            post_s=float(resp["flow_dropout"].get("post_s") or 0.0))
+        resp["flow_dropout"]["confirmation"] = {"apneas": _ds}
+        resp["flow_dropout"]["dropped"] = _dropout_compact(_weg)
+        if _weg:
+            resp["events"] = _kept
+            resp["summary"] = _compute_summary(
+                _kept, hypno, artifact_epochs, denominator=_den_mode)
+        logger.info("[pneumo] sensoruitval (confirm_desat): %d apneus in "
+                    "uitval, %d bevestigd, %d vervallen",
+                    _ds["n_in_dropout"], _ds["n_confirmed"], _ds["n_dropped"])
+
     output["respiratory"] = resp
 
 
@@ -1632,6 +1655,33 @@ def run_pneumo_analysis(
         except Exception as e:
             logger.warning("[pneumo 8b/10] begrenzing overgeslagen: %s", e)
             output["respiratory"]["desat_reuse_limit"] = {"status": f"exception: {e}"}
+
+    # ── Step 8b2: sensoruitval, werkwijze confirm_desat, fase 2 ───────────
+    # Na 7b, Rule 1B, de ML-promotie en 8b: de hypopneeën op de lijst zoals
+    # die nu is. Bevestigde apneus uit fase 1 dragen hun desaturatie al.
+    if _drop_iv is not None and output["respiratory"].get("success"):
+        try:
+            from .postprocess import confirm_dropout_events
+            _fd = output["respiratory"].setdefault("flow_dropout", {})
+            _kept, _weg, _ds = confirm_dropout_events(
+                output["respiratory"].get("events", []) or [], _drop_iv,
+                spo2_data, sf_spo2 or sf_flow or 1.0, hypno,
+                drop_pct=float(profile.get("DESATURATION_DROP_PCT", 3.0)),
+                post_win_s=float(profile.get("POST_EVENT_WINDOW_S", 45.0)),
+                post_s=float(_fd.get("post_s") or 0.0))
+            _fd.setdefault("confirmation", {})["final"] = _ds
+            _fd["dropped"] = (_fd.get("dropped") or []) + _dropout_compact(_weg)
+            if _weg:
+                output["respiratory"]["events"] = _kept
+                output["respiratory"]["summary"] = _compute_summary(
+                    _kept, hypno, artifact_epochs, denominator=_den_mode)
+            logger.info("[pneumo 8b2] sensoruitval (confirm_desat): %d events "
+                        "in uitval, %d bevestigd, %d vervallen",
+                        _ds["n_in_dropout"], _ds["n_confirmed"], _ds["n_dropped"])
+        except Exception as e:  # noqa: BLE001 — nooit de hele run laten vallen
+            logger.warning("[pneumo 8b2] bevestiging overgeslagen: %s", e)
+            output["respiratory"].setdefault("flow_dropout", {})[
+                "confirmation_error"] = str(e)
 
     # ── Stap 8c: positie en PLM op de DEFINITIEVE eventlijst ──────────────
     # Beide nemen de eventlijst als invoer: de AHI per houding telt events per
@@ -3528,10 +3578,43 @@ def _dropout_exclude_intervals(resp: dict) -> list:
     """Uitvalblokken van het hypopneekanaal als (begin, einde)-paren, met de
     herstelflank erbij. Leeg zonder `flow_dropout_min_s`."""
     d = (resp or {}).get("flow_dropout") or {}
+    if d.get("mode") == "confirm_desat":
+        # De hypopneeën worden daar wél gezocht en daarna op een eigen
+        # desaturatie getoetst (stap 8b2).
+        return []
     kanaal = d.get("hypopnea_channel") or {}
     na = float(d.get("post_s") or 0.0)
     return [(float(a), float(a) + float(duur) + na)
             for a, duur in (kanaal.get("intervals_s") or [])]
+
+
+def _dropout_sensor_intervals(resp, second, therm_first: bool):
+    """Uitvalblokken per dragende sensor voor `confirm_dropout_events`, of
+    None als de werkwijze niet `confirm_desat` is.
+
+    Eén pas: de apneus hangen aan het apneukanaal ("apnea"). Twee passen: de
+    eerste pas draagt het ene flowkanaal, de tweede het andere; welke de
+    thermistor is zegt `therm_first`."""
+    d = (resp or {}).get("flow_dropout") or {}
+    if d.get("mode") != "confirm_desat":
+        return None
+    eerste = (d.get("apnea_channel") or {}).get("intervals_s") or []
+    iv = {"hypopnea": (d.get("hypopnea_channel") or {}).get("intervals_s") or [],
+          "apnea": eerste}
+    d2 = (second or {}).get("flow_dropout") or {}
+    if second is not None and second.get("success") and d2:
+        tweede = (d2.get("apnea_channel") or {}).get("intervals_s") or []
+        iv["thermistor"], iv["pressure"] = ((eerste, tweede) if therm_first
+                                            else (tweede, eerste))
+        d["sensor_intervals_s"] = {"thermistor": iv["thermistor"],
+                                   "pressure": iv["pressure"]}
+    return iv
+
+
+def _dropout_compact(events) -> list:
+    return [{k: e.get(k) for k in ("type", "onset_s", "duration_s",
+                                   "corroboration", "desaturation_pct")}
+            for e in events]
 
 
 def _dual_sensor_confirmation(profile: dict) -> str | None:
