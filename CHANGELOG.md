@@ -27,8 +27,15 @@ de vier vastgelegde punten (tegen strict: bij ref >= 30 +50 treffers en MAE 11,2
 alle nachten dF1 +0,0009 en MAE lager; tegen uit p 1,4e-6; overscoring gelijk). `dropout` haalt er
 drie (MAE over alle nachten +0,004 boven strict) en verandert weinig. Zwakte: 17 van de 182 events
 die `none` behoudt en strict schrapt dragen een "desaturatie" van 25 % of meer (SpO2-artefact); een
-bovengrens is niet gebouwd. MESA is vooral neusdrukuitval; `none` is niet op klinische nachten
-gemeten. Meetmap: `flow_dropout_confirm_unique_mesa_20261218`.
+bovengrens is niet gebouwd. MESA is vooral neusdrukuitval. Meetmap: `flow_dropout_confirm_unique_mesa_20261218`.
+
+Kliniekmeting van `none` (zelfde 74 nachten, 19-12; strict identiek aan 18-12): MAE tegen de mens
+uit 4,03 / uitsluiten 4,29 / strict 4,13 / none 4,05, ernstklasse 48 in elke arm. De veiligheidseis
+op de letter net niet gehaald (+0,02, p 0,34). Op drie van de vier nachten met valse
+thermistorapneus bij een lage ODI daalt de AHI met meer dan de helft van wat uitsluiten doet; op de
+vierde niet (23,1 -> 17,2; uitsluiten 8,5), omdat 60 van de 100 events in uitval daar een eigen
+desaturatie dragen. De zware nacht blijft gespaard (61,6 -> 59,7; strict 56,1; mens 79,0). Zes
+bevestigde events dragen een "desaturatie" van 36-49 % (SpO2-artefact). Standaard ongewijzigd.
 
 # Nog niet uitgebracht — sensoruitval: werkwijze `confirm_desat` (18-12-2026)
 
