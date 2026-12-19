@@ -887,6 +887,19 @@ class PostProcessingRules:
     met een ODI van 60 ook 98 events waarvan 91 met een desaturatie (AHI 61,6
     naar 44,2). Niet gevalideerd; default blijft ``"exclude"``."""
 
+    flow_dropout_confirm_unique: str = "strict"
+    """Hoe streng een desaturatie wordt toegewezen onder ``"confirm_desat"``.
+
+    ``"strict"`` (het gedrag van 18-12-2026): een desaturatie bevestigt
+    hoogstens één event in uitval, en geen als een gewoon event haar al draagt.
+    ``"dropout"``: een gewoon event bezet de desaturatie niet; onder de events
+    in uitval blijft het één per desaturatie. ``"none"``: elke eigen
+    desaturatie van minstens `desaturation_drop_pct` volstaat.
+
+    Aanleiding: onder ``"strict"`` vervielen op MESA bij een referentie-AHI
+    vanaf 30 161 events waarvan 130 met een desaturatie, en op 74 klinische
+    nachten 55 van de 299. Niet gevalideerd; default blijft ``"strict"``."""
+
     flow_gap_scale_free: bool = False
     """Beoordeel signaaluitval op de flow schaalvrij in plaats van absoluut.
 

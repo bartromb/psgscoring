@@ -203,3 +203,77 @@ def test_in_de_pijplijn_blijft_per_desaturatie_een_event_over(monkeypatch):
     c = r["flow_dropout"]["confirmation"]
     assert c["apneas"]["n_dropped"] == len(zonder) - len(bevestigd) == len(r["flow_dropout"]["dropped"])
     assert r["summary"]["n_ah_total"] == len(r["events"])
+
+
+# ── de uniciteitsregel versoepeld (`flow_dropout_confirm_unique`, 18-12-2026) ─────
+def test_strict_is_de_standaard_en_het_gedrag_van_voor_het_veld():
+    for naam, p in PROFILES.items():
+        assert p.post_processing.flow_dropout_confirm_unique == "strict", naam
+        assert SCORING_PROFILES[naam]["FLOW_DROPOUT_CONFIRM_UNIQUE"] == "strict", naam
+    rij = [_ev(t0, cor="thermistor_only", desat=5.0) for t0 in (400, 420, 440)]
+    assert len(_run(rij, dalingen=[445], unique="strict")[0]) == 1
+
+
+def test_dropout_laat_een_gewoon_event_de_desaturatie_niet_bezetten():
+    """Op een zware nacht draagt een hypopnee op de werkende sensor dezelfde daling; de apneu in uitval
+    hoort dan niet te vervallen. Onder de uitval-events onderling blijft het een per daling."""
+    gewoon = _ev(405, soort="hypopnea", desat=5.0)
+    kept, weg, st = _run([gewoon, _ev(400, cor="thermistor_only", desat=5.0)], dalingen=[430], unique="dropout")
+    assert len(kept) == 2 and weg == [] and st["n_desaturation_taken"] == 0
+    rij = [_ev(t0, cor="thermistor_only", desat=5.0) for t0 in (400, 420, 440)]
+    kept, weg, st = _run([gewoon] + rij, dalingen=[445], unique="dropout")
+    assert len(kept) == 2 and len(weg) == 2 and st["n_desaturation_taken"] == 2
+
+
+def test_dropout_telt_een_eerder_bevestigd_uitval_event_wel_als_drager():
+    iv = {"thermistor": [[300.0, 600.0]], "hypopnea": [[300.0, 600.0]]}
+    lijst = [_ev(405, soort="hypopnea", desat=5.0), _ev(400, cor="thermistor_only", desat=5.0)]
+    kept, _, _ = _run(lijst, iv=iv, dalingen=[430], only="apnea", unique="dropout")
+    kept2, weg2, _ = _run(kept, iv=iv, dalingen=[430], unique="dropout")
+    assert len(kept2) == 1 and kept2[0]["type"] == "obstructive" and len(weg2) == 1
+
+
+def test_none_vraagt_alleen_de_eigen_desaturatie():
+    rij = [_ev(t0, cor="thermistor_only", desat=5.0) for t0 in (400, 420, 440)]
+    kept, weg, st = _run(rij + [_ev(600, cor="thermistor_only")], dalingen=[445], unique="none")
+    assert len(kept) == 3 and len(weg) == 1 and st["n_desaturation_taken"] == 0 and st["n_no_desaturation"] == 1
+
+
+def test_een_onbekende_uniciteitsregel_wordt_geweigerd():
+    with pytest.raises(ValueError, match="unique"):
+        _run([_ev(400, cor="thermistor_only")], unique="los")
+    with pytest.raises(ValueError, match="FLOW_DROPOUT_CONFIRM_UNIQUE"):
+        _score(FLOW_DROPOUT_MIN_S=120.0, FLOW_DROPOUT_MODE="confirm_desat", FLOW_DROPOUT_CONFIRM_UNIQUE="los")
+
+
+def test_de_pijplijn_geeft_de_uniciteitsregel_door(monkeypatch):
+    """Dode sensor met twee desaturaties: 'none' houdt elk event met een eigen daling, 'strict' een per daling."""
+    mne = pytest.importorskip("mne")
+    import psgscoring
+    duur = 1800; n = int(duur * SF); t = np.arange(n) / SF
+    rng = np.random.default_rng(5)
+    flow = np.sin(2 * np.pi * 0.25 * t) + 0.02 * rng.normal(size=n)
+    blok = (t >= 600) & (t < 1100)
+    flow[blok] = 1e-4 * rng.normal(size=int(blok.sum()))
+    spo2 = np.full(n, 96.0)
+    for t0 in (760, 960):
+        spo2[int(t0 * SF):int((t0 + 20) * SF)] -= 5.0
+    band = 0.6 * np.sin(2 * np.pi * 0.25 * t)
+    info = mne.create_info(["Resp nasal", "SaO2", "Thorax", "Abdomen"], SF, ["misc"] * 4)
+    hypno = ["N2"] * (duur // 30)
+    monkeypatch.setitem(SCORING_PROFILES["aasm_v3_rec"], "FLOW_DROPOUT_MIN_S", 120.0)
+    monkeypatch.setitem(SCORING_PROFILES["aasm_v3_rec"], "FLOW_DROPOUT_MODE", "confirm_desat")
+
+    def run(regel):
+        monkeypatch.setitem(SCORING_PROFILES["aasm_v3_rec"], "FLOW_DROPOUT_CONFIRM_UNIQUE", regel)
+        raw = mne.io.RawArray(np.vstack([flow, spo2, band, band]), info, verbose="ERROR")
+        r = psgscoring.run_pneumo_analysis(raw, hypno=hypno, scoring_profile="aasm_v3_rec")["respiratory"]
+        return r
+
+    strikt, los = run("strict"), run("none")
+    cs, cl = strikt["flow_dropout"]["confirmation"]["apneas"], los["flow_dropout"]["confirmation"]["apneas"]
+    assert cs["n_desaturation_taken"] >= 1, "anders meet deze test niets"
+    assert cl["n_desaturation_taken"] == 0
+    assert cl["n_confirmed"] == cs["n_confirmed"] + cs["n_desaturation_taken"]
+    assert cl["unique"] == "none" and cs["unique"] == "strict"
+    assert los["flow_dropout"]["confirm_unique"] == "none"

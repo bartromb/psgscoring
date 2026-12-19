@@ -168,6 +168,7 @@ def _profile_to_legacy_dict(profile) -> dict:
         "FLOW_GAP_SCALE_FREE": pp.flow_gap_scale_free,
         "FLOW_DROPOUT_MIN_S": pp.flow_dropout_min_s,
         "FLOW_DROPOUT_MODE": pp.flow_dropout_mode,
+        "FLOW_DROPOUT_CONFIRM_UNIQUE": pp.flow_dropout_confirm_unique,
         "AROUSAL_LGBM": pp.arousal_lgbm,
         "AROUSAL_DETECTOR": pp.arousal_detector,
         "AROUSAL_UNET_THRESHOLD": pp.arousal_unet_threshold,

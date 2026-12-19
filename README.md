@@ -658,7 +658,7 @@ per idea evaluated, including the ones rejected.
 
 ## Architecture
 
-~28,000 lines across 27 modules and a `compare` subpackage, 2,322 unit tests (CI: Python 3.9–3.12):
+~28,000 lines across 27 modules and a `compare` subpackage, 2,328 unit tests (CI: Python 3.9–3.12):
 
 `_types` · `agreement` · `ancillary` · `arousal` · `arousal_unet` · `beyond_ahi` · `breath` · `breath_scoring` · `classify` · `constants` · `ecg_effort` · `indices` · `ml_classifier` · `phenotype_plot` · `pipeline` · `plm` · `polygraphy` · `postprocess` · `profiles` · `respiratory` · `signal` · `signal_quality` · `signal_quality_channels` · `split_night` · `spo2` · `utils` · `ventilation` · `compare.caisr_reader` · `compare.domino_reader`
 

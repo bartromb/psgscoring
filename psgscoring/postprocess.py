@@ -889,6 +889,10 @@ def resolve_pending_apneas(events, arousal_onsets, window_s=15.0):
 
 
 # ── Sensoruitval: bevestiging door een eigen desaturatie (18-12-2026) ─────────
+#: Waarden van `PostProcessingRules.flow_dropout_confirm_unique`.
+DROPOUT_CONFIRM_UNIQUE = frozenset({"strict", "dropout", "none"})
+
+
 def _dropout_union(intervals, post_s):
     """[[begin, duur], ...] -> gesorteerde, samengevoegde (begin, einde)-paren
     met de herstelflank erbij."""
@@ -926,7 +930,7 @@ def _event_sensors(e):
 
 def confirm_dropout_events(events, intervals, spo2, sf_spo2, hypno, *,
                            drop_pct=3.0, post_win_s=45.0, post_s=15.0,
-                           only=None, epoch_len_s=30.0):
+                           only=None, epoch_len_s=30.0, unique="strict"):
     """Werkwijze ``confirm_desat`` van `flow_dropout_min_s`.
 
     Een event waarvan ALLE dragende sensoren in uitval liggen (meer dan de
@@ -945,14 +949,23 @@ def confirm_dropout_events(events, intervals, spo2, sf_spo2, hypno, *,
     `only`: "apnea" of "hypopnea" beperkt de pas tot dat eventtype (de andere
     events blijven staan en tellen niet mee als drager van een desaturatie).
 
+    `unique` versoepelt de tweede voorwaarde (`flow_dropout_confirm_unique`):
+    ``"strict"`` zoals hierboven; ``"dropout"``: een gewoon event bezet de
+    episode niet, alleen een (nu of eerder) bevestigd uitval-event; ``"none"``:
+    alleen de eerste voorwaarde.
+
     Bevestigde events krijgen ``dropout_confirmation="desaturation"`` en worden
     in een latere pas niet opnieuw beoordeeld.
 
     Returns (behouden, vervallen, telling).
     """
+    if unique not in DROPOUT_CONFIRM_UNIQUE:
+        raise ValueError(
+            f"unique ({unique!r}) is geen bekende regel "
+            f"({', '.join(sorted(DROPOUT_CONFIRM_UNIQUE))})")
     stats = {"n_in_dropout": 0, "n_confirmed": 0, "n_dropped": 0,
              "n_no_desaturation": 0, "n_desaturation_taken": 0,
-             "n_desaturations": 0, "only": only}
+             "n_desaturations": 0, "only": only, "unique": unique}
     blokken = {k: _dropout_union(v, post_s) for k, v in (intervals or {}).items()}
     if not events or not any(blokken.values()):
         return list(events or []), [], stats
@@ -1006,7 +1019,9 @@ def confirm_dropout_events(events, intervals, spo2, sf_spo2, hypno, *,
     nodig = [_nodig(e) for e in events]
     bezet: set[int] = set()
     for e, n in zip(events, nodig):
-        if n or not _meedoen(e):
+        if n or not _meedoen(e) or unique == "none":
+            continue
+        if unique == "dropout" and not e.get("dropout_confirmation"):
             continue
         d = _diepte(e)
         if d is not None and d >= drop_pct:
@@ -1028,7 +1043,7 @@ def confirm_dropout_events(events, intervals, spo2, sf_spo2, hypno, *,
             stats["n_no_desaturation"] += 1
             lot[i] = False
             continue
-        k = _episode(e)
+        k = None if unique == "none" else _episode(e)
         if k is not None and k in bezet:
             stats["n_desaturation_taken"] += 1
             lot[i] = False

@@ -1,3 +1,35 @@
+# Nog niet uitgebracht — sensoruitval: `flow_dropout_confirm_unique` (19-12-2026)
+
+Geen versieverhoging, geen gewijzigde standaard. Nieuw profielveld `flow_dropout_confirm_unique`,
+alleen gelezen onder `flow_dropout_mode="confirm_desat"`: `"strict"` (het gedrag van 18-12, de
+standaard), `"dropout"` (een gewoon event bezet de desaturatie niet; onder de events in uitval
+blijft het een per desaturatie) en `"none"` (elke eigen desaturatie van minstens
+`desaturation_drop_pct` volstaat). Uitvoer: `flow_dropout["confirm_unique"]` en `"unique"` in de
+tellingen. 6 toetsen erbij (23 in `tests/test_flow_dropout_confirm.py`); de bevroren profielen
+dragen het veld met `"strict"`.
+
+Kliniekmeting van `confirm_desat` (strict; 74 nachten, 58 met een menselijke AHI, 18-12): MAE uit
+4,03 / uitsluiten 4,29 / strict 4,13, ernstklasse 48/48/48; de vooraf vastgelegde veiligheidseis
+(MAE niet hoger dan uit) op de letter niet gehaald, niet significant. Van 299 vervallen events
+hadden er 55 een desaturatie die al bezet was.
+
+MESA, 150 verse nachten, `aasm_v3_breath_dual`, vooraf vastgelegd, onafhankelijk nagerekend:
+
+| arm | F1 | MAE | bias | TP / FP | MAE bij ref >= 30 |
+|---|---|---|---|---|---|
+| uit | 0,5377 | 8,25 | -1,59 | 13673 / 7787 | 10,97 |
+| strict | 0,5432 | 7,64 | -2,62 | 13572 / 6992 | 11,23 |
+| dropout | 0,5433 | 7,64 | -2,59 | 13582 / 7008 | 11,20 |
+| none | 0,5442 | 7,56 | -2,44 | 13642 / 7082 | 10,95 |
+
+Strict tegen uit repliceert (dF1 +0,0055, p 0,0011, ook zonder de beste drie nachten). `none` haalt
+de vier vastgelegde punten (tegen strict: bij ref >= 30 +50 treffers en MAE 11,23 -> 10,95; over
+alle nachten dF1 +0,0009 en MAE lager; tegen uit p 1,4e-6; overscoring gelijk). `dropout` haalt er
+drie (MAE over alle nachten +0,004 boven strict) en verandert weinig. Zwakte: 17 van de 182 events
+die `none` behoudt en strict schrapt dragen een "desaturatie" van 25 % of meer (SpO2-artefact); een
+bovengrens is niet gebouwd. MESA is vooral neusdrukuitval; `none` is niet op klinische nachten
+gemeten. Meetmap: `flow_dropout_confirm_unique_mesa_20261218`.
+
 # Nog niet uitgebracht — sensoruitval: werkwijze `confirm_desat` (18-12-2026)
 
 Geen versieverhoging, geen gewijzigde standaard. Nieuw profielveld `flow_dropout_mode`

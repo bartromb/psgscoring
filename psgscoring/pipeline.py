@@ -811,6 +811,7 @@ def run_pneumo_analysis(
     # verdringen. De hypopneeën volgen in stap 8b2, op de definitieve lijst.
     _drop_iv = _dropout_sensor_intervals(
         resp, _second, apnea_flow is flow_therm_data)
+    _drop_uniq = str(profile.get("FLOW_DROPOUT_CONFIRM_UNIQUE") or "strict")
     if _drop_iv is not None and resp.get("success"):
         from .postprocess import confirm_dropout_events
         _kept, _weg, _ds = confirm_dropout_events(
@@ -818,7 +819,9 @@ def run_pneumo_analysis(
             sf_spo2 or sf_flow or 1.0, hypno, only="apnea",
             drop_pct=float(profile.get("DESATURATION_DROP_PCT", 3.0)),
             post_win_s=float(profile.get("POST_EVENT_WINDOW_S", 45.0)),
-            post_s=float(resp["flow_dropout"].get("post_s") or 0.0))
+            post_s=float(resp["flow_dropout"].get("post_s") or 0.0),
+            unique=_drop_uniq)
+        resp["flow_dropout"]["confirm_unique"] = _drop_uniq
         resp["flow_dropout"]["confirmation"] = {"apneas": _ds}
         resp["flow_dropout"]["dropped"] = _dropout_compact(_weg)
         if _weg:
@@ -1668,7 +1671,8 @@ def run_pneumo_analysis(
                 spo2_data, sf_spo2 or sf_flow or 1.0, hypno,
                 drop_pct=float(profile.get("DESATURATION_DROP_PCT", 3.0)),
                 post_win_s=float(profile.get("POST_EVENT_WINDOW_S", 45.0)),
-                post_s=float(_fd.get("post_s") or 0.0))
+                post_s=float(_fd.get("post_s") or 0.0),
+                unique=_drop_uniq)
             _fd.setdefault("confirmation", {})["final"] = _ds
             _fd["dropped"] = (_fd.get("dropped") or []) + _dropout_compact(_weg)
             if _weg:
