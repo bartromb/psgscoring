@@ -26,6 +26,14 @@ referentie-AHI >= 30 ligt 0,07 boven die van uit (bij `none` 0,04). Op de letter
 effect komt uit 47 van de 150 nachten; mediaan dF1 is 0. Niet op klinische nachten gemeten.
 Meetmap: `flow_dropout_confirm_baseline_mesa_20261220`.
 
+Kliniekmeting van `local` (zelfde 74 nachten, 20-12; `none` identiek aan 19-12): MAE tegen de mens
+uit 4,03 / uitsluiten 4,29 / strict 4,13 / none 4,05 / none + local 4,13, ernstklasse 48 in elke arm.
+Het doel is op alle vijf de nachten gehaald: de vier nachten met valse thermistorapneus bij een lage
+ODI dalen met 69-97 % van wat uitsluiten doet (de aanleiding: 23,1 -> 9,8; uitsluiten 8,5; none
+17,2). De prijs: de veiligheidseis is op de letter niet gehaald (+0,11, p 0,41) en `local` is niet
+beter dan `none` (+0,08, p 0,31), door twee zware, al onderschatte nachten (61,6 -> 54,4 bij mens
+79,0; 41,0 -> 37,1 bij mens 61,1). Daar ligt de lokale basislijn zelf laag. Standaard ongewijzigd.
+
 # Nog niet uitgebracht — sensoruitval: `flow_dropout_confirm_unique` (19-12-2026)
 
 Geen versieverhoging, geen gewijzigde standaard. Nieuw profielveld `flow_dropout_confirm_unique`,
