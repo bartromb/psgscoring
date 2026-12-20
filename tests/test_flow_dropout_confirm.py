@@ -358,3 +358,47 @@ def test_de_pijplijn_geeft_de_basislijn_door(monkeypatch):
     assert ce["n_in_dropout"] == cl["n_in_dropout"] >= 3
     assert ce["n_confirmed"] > cl["n_confirmed"] >= 1, (ce, cl)
     assert lok["flow_dropout"]["confirm_baseline"] == "local" and ev["flow_dropout"]["confirm_baseline"] == "event"
+
+
+# ── lokale daling OF een getelde desaturatie (`local_or_episode`, 20-12-2026) ─────
+def _zwaar(duur_s=1800):
+    """1 Hz, zware nacht: de SpO2 ligt voor het event al op 90 %, zakt naar 88 % en herstelt daarna naar
+    96 %. Lokale daling 2 %, maar de ODI-detector telt hier een desaturatie."""
+    x = np.full(int(duur_s), 96.0)
+    x[280:500] = 90.0
+    x[425:445] = 88.0
+    return x
+
+
+def test_lokaal_of_episode_houdt_een_event_op_een_getelde_desaturatie():
+    """74 klinische nachten, 20-12-2026: 'local' loste de valse thermistorapneus op maar kostte op twee zware,
+    al onderschatte nachten events, omdat de lokale basislijn daar zelf laag ligt."""
+    ev = lambda: [_ev(400, cor="thermistor_only", desat=8.0)]
+    kept, weg, _ = confirm_dropout_events(ev(), BLOK, _zwaar(), 1.0, HYP, unique="none", baseline="local")
+    assert kept == [] and len(weg) == 1, "anders meet deze test niets"
+    kept, weg, st = confirm_dropout_events(ev(), BLOK, _zwaar(), 1.0, HYP, unique="none",
+                                           baseline="local_or_episode")
+    assert len(kept) == 1 and weg == [] and st["baseline"] == "local_or_episode" and st["n_desaturations"] >= 1
+
+
+def test_lokaal_of_episode_weigert_het_plateau_zonder_dip():
+    kept, weg, st = confirm_dropout_events([_ev(400, cor="thermistor_only", desat=3.1)], BLOK, _plateau(1800), 1.0,
+                                           HYP, unique="none", baseline="local_or_episode")
+    assert kept == [] and len(weg) == 1 and st["n_no_desaturation"] == 1
+
+
+def test_lokaal_of_episode_houdt_een_lokale_dip_en_is_nooit_ruimer_dan_event():
+    kept, _, _ = confirm_dropout_events([_ev(400, cor="thermistor_only", desat=8.0)], BLOK,
+                                        _plateau(1800, dalingen=[425]), 1.0, HYP, unique="none",
+                                        baseline="local_or_episode")
+    assert len(kept) == 1
+    # het eigen veld onder de drempel: ook een getelde desaturatie in het venster redt het event niet
+    kept, weg, _ = confirm_dropout_events([_ev(400, cor="thermistor_only", desat=2.0)], BLOK, _zwaar(), 1.0, HYP,
+                                          unique="none", baseline="local_or_episode")
+    assert kept == [] and len(weg) == 1
+
+
+def test_lokaal_of_episode_komt_door_het_profiel():
+    r = _score(FLOW_DROPOUT_MIN_S=120.0, FLOW_DROPOUT_MODE="confirm_desat",
+               FLOW_DROPOUT_CONFIRM_BASELINE="local_or_episode")
+    assert r["success"]

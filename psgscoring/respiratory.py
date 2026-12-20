@@ -173,7 +173,8 @@ FLOW_DROPOUT_MODES = frozenset({"exclude", "confirm_desat"})
 FLOW_DROPOUT_CONFIRM_UNIQUE = frozenset({"strict", "dropout", "none"})
 #: Zie `PostProcessingRules.flow_dropout_confirm_baseline` (gelijk aan
 #: `postprocess.DROPOUT_CONFIRM_BASELINE`).
-FLOW_DROPOUT_CONFIRM_BASELINE = frozenset({"event", "local"})
+FLOW_DROPOUT_CONFIRM_BASELINE = frozenset(
+    {"event", "local", "local_or_episode"})
 
 
 def _sensor_dropout_mask(

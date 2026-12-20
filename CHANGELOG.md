@@ -1,6 +1,6 @@
 # Nog niet uitgebracht — sensoruitval: `flow_dropout_confirm_baseline` (20-12-2026)
 
-Nieuw profielveld `flow_dropout_confirm_baseline` (`event` standaard, `local`), alleen gelezen onder
+Nieuw profielveld `flow_dropout_confirm_baseline` (`event` standaard, `local`, `local_or_episode`), alleen gelezen onder
 `flow_dropout_mode="confirm_desat"`. `event` is het gedrag tot nu toe: de bevestiging leest
 `desaturation_pct` van het event, en dat veld rekent tegen de globale basislijn (P95 van de
 slaap-SpO2) zodra die hoger is dan de lokale. `local` meet de bevestigende daling opnieuw tegen de
@@ -33,6 +33,22 @@ ODI dalen met 69-97 % van wat uitsluiten doet (de aanleiding: 23,1 -> 9,8; uitsl
 17,2). De prijs: de veiligheidseis is op de letter niet gehaald (+0,11, p 0,41) en `local` is niet
 beter dan `none` (+0,08, p 0,31), door twee zware, al onderschatte nachten (61,6 -> 54,4 bij mens
 79,0; 41,0 -> 37,1 bij mens 61,1). Daar ligt de lokale basislijn zelf laag. Standaard ongewijzigd.
+
+Derde waarde `local_or_episode` (20-12, 4 toetsen): het veld van het event haalt de drempel (zoals
+`event`) EN de lokale daling haalt ze of een episode van de ODI-detector valt in het nazoekvenster.
+Bedoeld om de twee zware klinische nachten te sparen die `local` events kostte. MESA, dezelfde 150
+nachten als hierboven (hergebruik, geen verse steekproef; uit opnieuw gedraaid en op 150/150 gelijk
+tot op eventniveau; onafhankelijk nagerekend, identiek): F1 0,5751, MAE 7,230, TP/FP 14692 / 5862,
+MAE bij referentie >= 30 12,615. De vier vooraf vastgelegde punten zijn gehaald: beter dan uit
+(dF1 +0,0090, p 1,9e-6, dMAE -0,996), niet slechter dan `none` (+0,0013, p 0,0003), bij referentie
+>= 30 minstens de treffers van `local` (10028 tegen 10024) bij geen hogere MAE (12,615 tegen 12,622),
+geen overscoring. Kanttekeningen: tegen `local` is de F1 over alle nachten iets lager (-0,0005,
+5 beter / 19 slechter, p 0,004) en de winst op de zware nachten is 4 TP tegen 11 FP; bij referentie
+>= 30 ligt de MAE van elke bevestigingsarm boven die van uit (hier +0,066) en de bias wordt
+negatiever (-2,71 uit, -3,77 none, -3,96 hier, -4,03 local); de armen verschillen onderling op maar
+24-31 nachten. AHI ligt op 149 van de 150 nachten tussen `local` en `none` (een nacht 0,2 eronder,
+via stap 7b). Niet op klinische nachten gemeten; daar ligt de eigenlijke vraag.
+Meetmap: `flow_dropout_confirm_combi_mesa_20261220`.
 
 # Nog niet uitgebracht — sensoruitval: `flow_dropout_confirm_unique` (19-12-2026)
 

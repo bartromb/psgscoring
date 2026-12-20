@@ -892,7 +892,7 @@ def resolve_pending_apneas(events, arousal_onsets, window_s=15.0):
 #: Waarden van `PostProcessingRules.flow_dropout_confirm_unique`.
 DROPOUT_CONFIRM_UNIQUE = frozenset({"strict", "dropout", "none"})
 #: Waarden van `PostProcessingRules.flow_dropout_confirm_baseline`.
-DROPOUT_CONFIRM_BASELINE = frozenset({"event", "local"})
+DROPOUT_CONFIRM_BASELINE = frozenset({"event", "local", "local_or_episode"})
 
 
 def _dropout_union(intervals, post_s):
@@ -961,8 +961,10 @@ def confirm_dropout_events(events, intervals, spo2, sf_spo2, hypno, *,
     (`flow_dropout_confirm_baseline`): ``"event"`` het veld `desaturation_pct`
     van het event (dat de globale basislijn gebruikt zodra die hoger is dan de
     lokale); ``"local"`` de daling tegen de lokale basislijn alleen (P90 van
-    de 120 s voor het event), opnieuw gemeten op `spo2`. Het veld van het
-    event blijft ongemoeid.
+    de 120 s voor het event), opnieuw gemeten op `spo2`;
+    ``"local_or_episode"`` het veld van het event (zoals ``"event"``) EN
+    daarbij een lokale daling van `drop_pct` of een desaturatie-episode in het
+    nazoekvenster. Het veld van het event blijft ongemoeid.
 
     Bevestigde events krijgen ``dropout_confirmation="desaturation"`` en worden
     in een latere pas niet opnieuw beoordeeld.
@@ -1029,21 +1031,35 @@ def confirm_dropout_events(events, intervals, spo2, sf_spo2, hypno, *,
 
     _lokaal: dict[int, float | None] = {}
 
-    def _diepte(e):
-        if baseline == "local":
-            if id(e) not in _lokaal:
-                v = None
-                if spo2 is not None and len(spo2) and sf_spo2:
-                    from .spo2 import get_desaturation
-                    t0, t1 = _span(e)
-                    v = get_desaturation(
-                        np.asarray(spo2, dtype=float), t0, t1 - t0,
-                        float(sf_spo2), None, post_win_s,
-                        nadir_time_axis=nadir_time_axis)[0]
-                _lokaal[id(e)] = None if v is None else float(v)
-            return _lokaal[id(e)]
+    def _lokale_daling(e):
+        if id(e) not in _lokaal:
+            v = None
+            if spo2 is not None and len(spo2) and sf_spo2:
+                from .spo2 import get_desaturation
+                t0, t1 = _span(e)
+                v = get_desaturation(
+                    np.asarray(spo2, dtype=float), t0, t1 - t0,
+                    float(sf_spo2), None, post_win_s,
+                    nadir_time_axis=nadir_time_axis)[0]
+            _lokaal[id(e)] = None if v is None else float(v)
+        return _lokaal[id(e)]
+
+    def _veld(e):
         v = e.get("desaturation_pct")
         return None if v is None else float(v)
+
+    def _gedragen(e):
+        """Draagt het event een eigen desaturatie, volgens `baseline`?"""
+        if baseline == "local":
+            d = _lokale_daling(e)
+            return d is not None and d >= drop_pct
+        v = _veld(e)
+        if v is None or v < drop_pct:
+            return False
+        if baseline == "event":
+            return True
+        d = _lokale_daling(e)
+        return (d is not None and d >= drop_pct) or _episode(e) is not None
 
     nodig = [_nodig(e) for e in events]
     bezet: set[int] = set()
@@ -1052,8 +1068,7 @@ def confirm_dropout_events(events, intervals, spo2, sf_spo2, hypno, *,
             continue
         if unique == "dropout" and not e.get("dropout_confirmation"):
             continue
-        d = _diepte(e)
-        if d is not None and d >= drop_pct:
+        if _gedragen(e):
             k = _episode(e)
             if k is not None:
                 bezet.add(k)
@@ -1067,8 +1082,7 @@ def confirm_dropout_events(events, intervals, spo2, sf_spo2, hypno, *,
             continue
         e = events[i]
         stats["n_in_dropout"] += 1
-        d = _diepte(e)
-        if d is None or d < drop_pct:
+        if not _gedragen(e):
             stats["n_no_desaturation"] += 1
             lot[i] = False
             continue
