@@ -1,3 +1,31 @@
+# Nog niet uitgebracht — sensoruitval: `flow_dropout_confirm_baseline` (20-12-2026)
+
+Nieuw profielveld `flow_dropout_confirm_baseline` (`event` standaard, `local`), alleen gelezen onder
+`flow_dropout_mode="confirm_desat"`. `event` is het gedrag tot nu toe: de bevestiging leest
+`desaturation_pct` van het event, en dat veld rekent tegen de globale basislijn (P95 van de
+slaap-SpO2) zodra die hoger is dan de lokale. `local` meet de bevestigende daling opnieuw tegen de
+lokale basislijn alleen (P90 van de 120 s voor het event). Eventvelden en hypopneeregel blijven
+ongemoeid. Geen gewijzigde standaard. 6 toetsen.
+
+Aanleiding: een klinische nacht waar `none` niet hielp (AHI 23,1 -> 17,2; uitsluiten 8,5; ODI 5,6).
+60 van de 100 apneus in thermistoruitval droegen een "desaturatie" van 3 %, maar de patient sliep
+vlak op 93-94 % onder een globale basislijn van 96 %: 53 van de 60 rekenden tegen de globale
+basislijn, de mediane lokale daling was 1,2 %, 54 overlapten geen ODI-episode.
+
+MESA, 150 verse nachten, `aasm_v3_breath_dual`, onafhankelijk nagerekend:
+
+| arm | F1 | MAE | TP / FP | MAE bij ref >= 30 (n 55) |
+|---|---|---|---|---|
+| uit | 0,5662 | 8,226 | 14754 / 6986 | 12,549 |
+| none | 0,5738 | 7,352 | 14706 / 6018 | 12,591 |
+| none + local | 0,5756 | 7,200 | 14685 / 5808 | 12,622 |
+
+`local` haalt drie van de vier vooraf vastgelegde punten: beter dan uit (p 1,7e-6), niet slechter
+dan `none` (dF1 +0,0019, p 4,3e-5; 210 FP minder tegen 21 TP), geen overscoring; maar de MAE bij
+referentie-AHI >= 30 ligt 0,07 boven die van uit (bij `none` 0,04). Op de letter niet geslaagd. Het
+effect komt uit 47 van de 150 nachten; mediaan dF1 is 0. Niet op klinische nachten gemeten.
+Meetmap: `flow_dropout_confirm_baseline_mesa_20261220`.
+
 # Nog niet uitgebracht — sensoruitval: `flow_dropout_confirm_unique` (19-12-2026)
 
 Geen versieverhoging, geen gewijzigde standaard. Nieuw profielveld `flow_dropout_confirm_unique`,

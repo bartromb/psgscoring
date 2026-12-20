@@ -171,6 +171,9 @@ FLOW_DROPOUT_MODES = frozenset({"exclude", "confirm_desat"})
 #: Zie `PostProcessingRules.flow_dropout_confirm_unique` (gelijk aan
 #: `postprocess.DROPOUT_CONFIRM_UNIQUE`).
 FLOW_DROPOUT_CONFIRM_UNIQUE = frozenset({"strict", "dropout", "none"})
+#: Zie `PostProcessingRules.flow_dropout_confirm_baseline` (gelijk aan
+#: `postprocess.DROPOUT_CONFIRM_BASELINE`).
+FLOW_DROPOUT_CONFIRM_BASELINE = frozenset({"event", "local"})
 
 
 def _sensor_dropout_mask(
@@ -762,6 +765,11 @@ def detect_respiratory_events(
         raise ValueError(
             f"FLOW_DROPOUT_CONFIRM_UNIQUE ({_drop_uniq!r}) is geen bekende regel "
             f"({', '.join(sorted(FLOW_DROPOUT_CONFIRM_UNIQUE))})")
+    _drop_basis = str(_prof.get("FLOW_DROPOUT_CONFIRM_BASELINE") or "event")
+    if _drop_basis not in FLOW_DROPOUT_CONFIRM_BASELINE:
+        raise ValueError(
+            f"FLOW_DROPOUT_CONFIRM_BASELINE ({_drop_basis!r}) is geen bekende "
+            f"basislijn ({', '.join(sorted(FLOW_DROPOUT_CONFIRM_BASELINE))})")
     try:
         # ── Niet-eindige samples (codelezing 11-12-2026) ──
         # Tien NaN-samples in het flowkanaal gaven AHI 0,0 "normal" met

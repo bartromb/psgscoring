@@ -891,6 +891,8 @@ def resolve_pending_apneas(events, arousal_onsets, window_s=15.0):
 # ── Sensoruitval: bevestiging door een eigen desaturatie (18-12-2026) ─────────
 #: Waarden van `PostProcessingRules.flow_dropout_confirm_unique`.
 DROPOUT_CONFIRM_UNIQUE = frozenset({"strict", "dropout", "none"})
+#: Waarden van `PostProcessingRules.flow_dropout_confirm_baseline`.
+DROPOUT_CONFIRM_BASELINE = frozenset({"event", "local"})
 
 
 def _dropout_union(intervals, post_s):
@@ -930,7 +932,8 @@ def _event_sensors(e):
 
 def confirm_dropout_events(events, intervals, spo2, sf_spo2, hypno, *,
                            drop_pct=3.0, post_win_s=45.0, post_s=15.0,
-                           only=None, epoch_len_s=30.0, unique="strict"):
+                           only=None, epoch_len_s=30.0, unique="strict",
+                           baseline="event", nadir_time_axis=True):
     """Werkwijze ``confirm_desat`` van `flow_dropout_min_s`.
 
     Een event waarvan ALLE dragende sensoren in uitval liggen (meer dan de
@@ -954,6 +957,13 @@ def confirm_dropout_events(events, intervals, spo2, sf_spo2, hypno, *,
     episode niet, alleen een (nu of eerder) bevestigd uitval-event; ``"none"``:
     alleen de eerste voorwaarde.
 
+    `baseline` kiest waartegen de eigen desaturatie gemeten wordt
+    (`flow_dropout_confirm_baseline`): ``"event"`` het veld `desaturation_pct`
+    van het event (dat de globale basislijn gebruikt zodra die hoger is dan de
+    lokale); ``"local"`` de daling tegen de lokale basislijn alleen (P90 van
+    de 120 s voor het event), opnieuw gemeten op `spo2`. Het veld van het
+    event blijft ongemoeid.
+
     Bevestigde events krijgen ``dropout_confirmation="desaturation"`` en worden
     in een latere pas niet opnieuw beoordeeld.
 
@@ -963,9 +973,14 @@ def confirm_dropout_events(events, intervals, spo2, sf_spo2, hypno, *,
         raise ValueError(
             f"unique ({unique!r}) is geen bekende regel "
             f"({', '.join(sorted(DROPOUT_CONFIRM_UNIQUE))})")
+    if baseline not in DROPOUT_CONFIRM_BASELINE:
+        raise ValueError(
+            f"baseline ({baseline!r}) is geen bekende basislijn "
+            f"({', '.join(sorted(DROPOUT_CONFIRM_BASELINE))})")
     stats = {"n_in_dropout": 0, "n_confirmed": 0, "n_dropped": 0,
              "n_no_desaturation": 0, "n_desaturation_taken": 0,
-             "n_desaturations": 0, "only": only, "unique": unique}
+             "n_desaturations": 0, "only": only, "unique": unique,
+             "baseline": baseline}
     blokken = {k: _dropout_union(v, post_s) for k, v in (intervals or {}).items()}
     if not events or not any(blokken.values()):
         return list(events or []), [], stats
@@ -1012,7 +1027,21 @@ def confirm_dropout_events(events, intervals, spo2, sf_spo2, hypno, *,
         ov = np.minimum(d_end, t1 + post_win_s) - np.maximum(d_start, t0)
         return int(ov.argmax()) if ov.max() > 0 else None
 
+    _lokaal: dict[int, float | None] = {}
+
     def _diepte(e):
+        if baseline == "local":
+            if id(e) not in _lokaal:
+                v = None
+                if spo2 is not None and len(spo2) and sf_spo2:
+                    from .spo2 import get_desaturation
+                    t0, t1 = _span(e)
+                    v = get_desaturation(
+                        np.asarray(spo2, dtype=float), t0, t1 - t0,
+                        float(sf_spo2), None, post_win_s,
+                        nadir_time_axis=nadir_time_axis)[0]
+                _lokaal[id(e)] = None if v is None else float(v)
+            return _lokaal[id(e)]
         v = e.get("desaturation_pct")
         return None if v is None else float(v)
 

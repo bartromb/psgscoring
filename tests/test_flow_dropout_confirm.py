@@ -277,3 +277,84 @@ def test_de_pijplijn_geeft_de_uniciteitsregel_door(monkeypatch):
     assert cl["n_confirmed"] == cs["n_confirmed"] + cs["n_desaturation_taken"]
     assert cl["unique"] == "none" and cs["unique"] == "strict"
     assert los["flow_dropout"]["confirm_unique"] == "none"
+
+
+# ── de basislijn van de bevestiging (`flow_dropout_confirm_baseline`, 20-12-2026) ──
+def _plateau(duur_s, niveau=93.0, dalingen=(), diepte=5.0, hoog=(0, 200)):
+    """1 Hz: de nacht ligt op `niveau`, behalve een hoog stuk (96 %) dat de globale basislijn optrekt."""
+    x = np.full(int(duur_s), niveau)
+    x[hoog[0]:hoog[1]] = 96.0
+    for t0 in dalingen:
+        x[int(t0):int(t0) + 20] -= diepte
+    return x
+
+
+def test_event_is_de_standaard_van_de_basislijn():
+    for naam, p in PROFILES.items():
+        assert p.post_processing.flow_dropout_confirm_baseline == "event", naam
+        assert SCORING_PROFILES[naam]["FLOW_DROPOUT_CONFIRM_BASELINE"] == "event", naam
+
+
+def test_lokaal_weigert_een_daling_die_alleen_tegen_de_globale_basislijn_bestaat():
+    """Klinische nacht, 20-12-2026: de patient slaapt vlak op 93 % en de globale basislijn is 96 %. Elk event
+    kreeg zo een 'desaturatie' van 3,1 % zonder dat de zuurstof bewoog."""
+    spo2 = _plateau(1800)
+    ev = lambda: [_ev(400, cor="thermistor_only", desat=3.1)]
+    kept, weg, _ = confirm_dropout_events(ev(), BLOK, spo2, 1.0, HYP, unique="none")
+    assert len(kept) == 1 and weg == [], "anders meet deze test niets"
+    kept, weg, st = confirm_dropout_events(ev(), BLOK, spo2, 1.0, HYP, unique="none", baseline="local")
+    assert kept == [] and len(weg) == 1 and st["n_no_desaturation"] == 1 and st["baseline"] == "local"
+
+
+def test_lokaal_houdt_een_echte_dip_op_het_plateau():
+    spo2 = _plateau(1800, dalingen=[425])
+    kept, weg, _ = confirm_dropout_events([_ev(400, cor="thermistor_only", desat=8.0)], BLOK, spo2, 1.0, HYP,
+                                          unique="none", baseline="local")
+    assert len(kept) == 1 and weg == [] and kept[0]["dropout_confirmation"] == "desaturation"
+    assert kept[0]["desaturation_pct"] == 8.0, "het veld van het event blijft ongemoeid"
+
+
+def test_lokaal_zonder_spo2_bevestigt_niets():
+    kept, weg, _ = confirm_dropout_events([_ev(400, cor="thermistor_only", desat=5.0)], BLOK, None, 1.0, HYP,
+                                          unique="none", baseline="local")
+    assert kept == [] and len(weg) == 1
+
+
+def test_een_onbekende_basislijn_wordt_geweigerd():
+    with pytest.raises(ValueError, match="baseline"):
+        _run([_ev(400, cor="thermistor_only")], baseline="los")
+    with pytest.raises(ValueError, match="FLOW_DROPOUT_CONFIRM_BASELINE"):
+        _score(FLOW_DROPOUT_MIN_S=120.0, FLOW_DROPOUT_MODE="confirm_desat", FLOW_DROPOUT_CONFIRM_BASELINE="los")
+
+
+def test_de_pijplijn_geeft_de_basislijn_door(monkeypatch):
+    """Dode sensor op een plateau van 93 % met een hoog begin (96 %) en een echte dip: 'event' bevestigt de
+    apneus zonder dip, 'local' alleen wie de dip draagt."""
+    mne = pytest.importorskip("mne")
+    import psgscoring
+    duur = 2400; n = int(duur * SF); t = np.arange(n) / SF
+    rng = np.random.default_rng(5)
+    flow = np.sin(2 * np.pi * 0.25 * t) + 0.02 * rng.normal(size=n)
+    blok = (t >= 900) & (t < 1500)
+    flow[blok] = 1e-4 * rng.normal(size=int(blok.sum()))
+    # Lichte rimpel: op een strak vlakke lijn ligt de nadir op 0 s en weigert de vroege-nadirregel alles.
+    spo2 = 92.5 + 0.2 * np.sin(2 * np.pi * t / 37.0)
+    spo2[:int(600 * SF)] += 3.5
+    spo2[int(1200 * SF):int(1220 * SF)] -= 5.0
+    band = 0.6 * np.sin(2 * np.pi * 0.25 * t)
+    info = mne.create_info(["Resp nasal", "SaO2", "Thorax", "Abdomen"], SF, ["misc"] * 4)
+    hypno = ["N2"] * (duur // 30)
+    for k, v in (("FLOW_DROPOUT_MIN_S", 120.0), ("FLOW_DROPOUT_MODE", "confirm_desat"),
+                 ("FLOW_DROPOUT_CONFIRM_UNIQUE", "none")):
+        monkeypatch.setitem(SCORING_PROFILES["aasm_v3_rec"], k, v)
+
+    def run(basis):
+        monkeypatch.setitem(SCORING_PROFILES["aasm_v3_rec"], "FLOW_DROPOUT_CONFIRM_BASELINE", basis)
+        raw = mne.io.RawArray(np.vstack([flow, spo2, band, band]), info, verbose="ERROR")
+        return psgscoring.run_pneumo_analysis(raw, hypno=hypno, scoring_profile="aasm_v3_rec")["respiratory"]
+
+    ev, lok = run("event"), run("local")
+    ce, cl = ev["flow_dropout"]["confirmation"]["apneas"], lok["flow_dropout"]["confirmation"]["apneas"]
+    assert ce["n_in_dropout"] == cl["n_in_dropout"] >= 3
+    assert ce["n_confirmed"] > cl["n_confirmed"] >= 1, (ce, cl)
+    assert lok["flow_dropout"]["confirm_baseline"] == "local" and ev["flow_dropout"]["confirm_baseline"] == "event"

@@ -812,6 +812,8 @@ def run_pneumo_analysis(
     _drop_iv = _dropout_sensor_intervals(
         resp, _second, apnea_flow is flow_therm_data)
     _drop_uniq = str(profile.get("FLOW_DROPOUT_CONFIRM_UNIQUE") or "strict")
+    _drop_basis = str(profile.get("FLOW_DROPOUT_CONFIRM_BASELINE") or "event")
+    _drop_nadir = bool(profile.get("SPO2_NADIR_TIME_AXIS", True))
     if _drop_iv is not None and resp.get("success"):
         from .postprocess import confirm_dropout_events
         _kept, _weg, _ds = confirm_dropout_events(
@@ -820,8 +822,10 @@ def run_pneumo_analysis(
             drop_pct=float(profile.get("DESATURATION_DROP_PCT", 3.0)),
             post_win_s=float(profile.get("POST_EVENT_WINDOW_S", 45.0)),
             post_s=float(resp["flow_dropout"].get("post_s") or 0.0),
-            unique=_drop_uniq)
+            unique=_drop_uniq, baseline=_drop_basis,
+            nadir_time_axis=_drop_nadir)
         resp["flow_dropout"]["confirm_unique"] = _drop_uniq
+        resp["flow_dropout"]["confirm_baseline"] = _drop_basis
         resp["flow_dropout"]["confirmation"] = {"apneas": _ds}
         resp["flow_dropout"]["dropped"] = _dropout_compact(_weg)
         if _weg:
@@ -1672,7 +1676,8 @@ def run_pneumo_analysis(
                 drop_pct=float(profile.get("DESATURATION_DROP_PCT", 3.0)),
                 post_win_s=float(profile.get("POST_EVENT_WINDOW_S", 45.0)),
                 post_s=float(_fd.get("post_s") or 0.0),
-                unique=_drop_uniq)
+                unique=_drop_uniq, baseline=_drop_basis,
+                nadir_time_axis=_drop_nadir)
             _fd.setdefault("confirmation", {})["final"] = _ds
             _fd["dropped"] = (_fd.get("dropped") or []) + _dropout_compact(_weg)
             if _weg:

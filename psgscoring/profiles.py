@@ -900,6 +900,22 @@ class PostProcessingRules:
     vanaf 30 161 events waarvan 130 met een desaturatie, en op 74 klinische
     nachten 55 van de 299. Niet gevalideerd; default blijft ``"strict"``."""
 
+    flow_dropout_confirm_baseline: str = "event"
+    """Waartegen de bevestigende desaturatie onder ``"confirm_desat"`` gemeten
+    wordt.
+
+    ``"event"`` (het gedrag van 18-12-2026): het veld `desaturation_pct` van
+    het event, dat de globale basislijn (P95 van de slaap-SpO2) gebruikt zodra
+    die hoger is dan de lokale. ``"local"``: de daling tegen de lokale
+    basislijn alleen (P90 van de 120 s voor het event). De eventvelden en de
+    hypopneeregel zelf veranderen niet.
+
+    Aanleiding (een klinische nacht, 20-12-2026): bij een ODI van 5,6 droegen
+    60 van de 100 apneus in thermistoruitval een "desaturatie" van 3 %, omdat
+    de patient vlak op 93-94 % sliep onder een globale basislijn van 96 %; de
+    mediane daling tegen de lokale basislijn was 1,2 %. Niet gevalideerd;
+    default blijft ``"event"``."""
+
     flow_gap_scale_free: bool = False
     """Beoordeel signaaluitval op de flow schaalvrij in plaats van absoluut.
 
