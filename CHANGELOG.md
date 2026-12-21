@@ -50,6 +50,15 @@ negatiever (-2,71 uit, -3,77 none, -3,96 hier, -4,03 local); de armen verschille
 via stap 7b). Niet op klinische nachten gemeten; daar ligt de eigenlijke vraag.
 Meetmap: `flow_dropout_confirm_combi_mesa_20261220`.
 
+Kliniekmeting van `local_or_episode` (zelfde 74 nachten, 20/21-12; `local` identiek aan de vorige
+meting; onafhankelijk nagerekend): MAE tegen de mens 4,11 (uit 4,03 / none 4,05 / local 4,13),
+ernstklasse 48 in elke arm; tegen uit +0,08 (p 0,42), op de letter niet gehaald. De nachten met valse
+thermistorapneus dalen even ver als bij `local` (de aanleiding: 23,1 -> 10,0; local 9,8). Het eigen
+doel, de twee zware nachten sparen, is niet gehaald: de ene blijft dichter bij `local` (55,6 tussen
+54,4 en 59,7, mens 79,0), de andere ligt exact halverwege (88 events tussen 84 en 92). Vooraf
+vastgelegde lezing: niet geslaagd. De regel wijkt op 8 van de 74 nachten af van `local` en bevestigt
+228 van de 607 events in uitval (local 204, none 364). Standaard blijft `event`.
+
 # Nog niet uitgebracht — sensoruitval: `flow_dropout_confirm_unique` (19-12-2026)
 
 Geen versieverhoging, geen gewijzigde standaard. Nieuw profielveld `flow_dropout_confirm_unique`,
