@@ -1,3 +1,37 @@
+# Nog niet uitgebracht — hypopnee-desaturatie: `desat_global_baseline_min_local_drop_pct` (23-12-2026)
+
+Nieuw profielveld `desat_global_baseline_min_local_drop_pct` (standaard `None` = gedrag ongewijzigd).
+`get_desaturation` vervangt de lokale basislijn (P90 van de 120 s voor het event) door de globale
+(P95 van de slaap-SpO2) zodra die hoger is. Op een nacht met een lang laag plateau haalt daardoor
+elke flowdaling de 3 % zonder dat er een dip is. Met het veld gezet gebeurt de overname alleen als
+de lokale daling (lokale basislijn min minimum) minstens die waarde haalt; het werkt samen met het
+bestaande `desat_global_baseline_min_local_pct` (beide moeten toelaten) en kan alleen verlagen.
+6 toetsen. **Gemeten en weerlegd; geen gewijzigde standaard.**
+
+Aanleiding (PSG-IPA, verkennend, 12 scoorders): op SN2 scoort `aasm_v3_rec` 49 events tegen een
+menselijke mediaan van 21; 28 overlappen met geen enkele scoorder, bijna alle hypopneeen met
+dezelfde "desaturatie" tegen de globale basislijn. Het bestaande veld op 88 brengt de AHI op 5/5
+nachten binnen de scoordersspreiding (was 3/5), maar SN4 verliest F1 (0,304 -> 0,189).
+
+MESA, 150 verse nachten, `aasm_v3_rec`, lezing vooraf vastgelegd, onafhankelijk nagerekend:
+
+| arm | F1 | dF1 (beter / slechter) | MAE | MAE bij ref >= 30 (n 47) | ref >= 15 gescoord < 15 |
+|---|---|---|---|---|---|
+| uit | 0,3606 | | 10,42 | 20,29 | 21 |
+| `..._min_local_pct` = 88 | 0,3466 | -0,0140 (37 / 100) | 11,56 | 22,31 | 29 |
+| `..._min_local_drop_pct` = 2,0 | 0,3596 | -0,0010 (66 / 37), p 0,15 | 10,56 | 20,41 | 23 |
+| `..._min_local_drop_pct` = 2,5 | 0,3506 | -0,0100 (42 / 95) | 11,40 | 22,04 | 29 |
+
+Geen arm haalt een van de vier punten (F1 beter, MAE niet hoger, MAE bij ref >= 30 niet hoger, niet
+meer gemiste diagnoses). Het verlies zit in elk AHI-tertiel. Het profiel scoort op MESA al 7,6 /u te
+laag; de overname levert daar meer terechte dan onterechte hypopneeen. De winst op PSG-IPA volgt dus
+het teken van de bestaande afwijking en repliceert niet. Niet op klinische nachten gemeten.
+Meetmap: `desat_basislijn_mesa_20261223`.
+
+Bijvangst (PSG-IPA, verkennend): het stabiliteitsfilter uitzetten (`stability_filter_cv=0`),
+`local_baseline_recovery_anchor` en een lossere lokale-dalingstoets verlagen alle drie de F1 op de
+vijf nachten. `PostProcessingRules.stability_filter_enabled` wordt nergens gelezen.
+
 # Nog niet uitgebracht — sensoruitval: `flow_dropout_confirm_baseline` (20-12-2026)
 
 Nieuw profielveld `flow_dropout_confirm_baseline` (`event` standaard, `local`, `local_or_episode`), alleen gelezen onder

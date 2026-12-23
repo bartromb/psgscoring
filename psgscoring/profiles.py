@@ -304,6 +304,24 @@ class PostProcessingRules:
     CRITERIUM van 3 % naar 2 %, dit verschuift de BASISLIJN waartegen gemeten
     wordt. Ze raken dezelfde patiëntengroep langs twee verschillende assen."""
 
+    desat_global_baseline_min_local_drop_pct: float | None = None
+    """Globale SpO₂-basislijn alleen overnemen als er ook een LOKALE dip is.
+
+    Tussenvorm naast `desat_global_baseline_min_local_pct` (22-12-2026). De
+    globale basislijn (95e percentiel over de slaap) vervangt de lokale zodra
+    ze hoger ligt. Op een nacht met een laag plateau geeft dat elke flowdaling
+    een "desaturatie" zonder dat de SpO₂ beweegt: op PSG-IPA SN2 (plateau rond
+    90 % onder een globale basislijn van 94,9 %) hadden 28 van de 49 events
+    geen tegenhanger bij een van de twaalf scoorders, bijna alle met
+    "desaturatie 5,1 %, minimum 89,8 %". Helemaal lokaal meten haalt ze weg,
+    maar verliest ook dalingen die lokaal net geen 3 % halen (SN4).
+
+    Met deze waarde neemt de globale basislijn alleen over wanneer de daling
+    tegen de lokale basislijn (P90 van de 120 s vóór het event, min het
+    minimum in het zoekvenster) minstens zoveel procent is. `None` = altijd
+    overnemen = bestaand gedrag; elk profiel blijft byte-identiek. Beide
+    grenzen samen: de overname vraagt dat ze allebei toelaten."""
+
     desat_low_baseline_relaxation: bool = False
     """Verschuif het desaturatiecentrum van 3 % naar 2 % bij een lage baseline.
 

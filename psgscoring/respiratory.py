@@ -906,6 +906,10 @@ def detect_respiratory_events(
                     "[resp] PSGSCORING_DESAT_GLOBAL_BL_MIN_LOCAL_PCT=%r is geen "
                     "getal; profielwaarde aangehouden", _env_gbl)
         _DESAT_GBL = None if _DESAT_GBL is None else float(_DESAT_GBL)
+        # 22-12-2026: overname alleen bij een lokale daling van minstens zoveel
+        # procent. None = bestaand gedrag.
+        _DESAT_GBL_DROP = sp.get("DESAT_GLOBAL_BL_MIN_LOCAL_DROP_PCT")
+        _DESAT_GBL_DROP = None if _DESAT_GBL_DROP is None else float(_DESAT_GBL_DROP)
         _env_frac = os.environ.get("PSGSCORING_EVENT_MIN_QUALIFYING_FRACTION")
         if _env_frac:
             try:
@@ -926,6 +930,7 @@ def detect_respiratory_events(
             "event_gap_tolerance_breaths": _GAP_BREATHS,
             "event_min_qualifying_fraction": _QUAL_FRAC,
             "desat_global_bl_min_local_pct": _DESAT_GBL,
+            "desat_global_bl_min_local_drop_pct": _DESAT_GBL_DROP,
         }
 
         # ── perf (v0.7.x): shared-preprocessing cache ────────────────────
@@ -1259,6 +1264,7 @@ def detect_respiratory_events(
             min_qualifying_fraction=_QUAL_FRAC,
             gap_stats=_gap_stats_ap,
             desat_global_bl_min_local_pct=_DESAT_GBL,
+            desat_global_bl_min_local_drop_pct=_DESAT_GBL_DROP,
             # Hetzelfde venster als de hypopneelus. Dit ontbrak, dus de
             # apneus draaiden op de default van 45 s ongeacht het profiel;
             # alleen aasm_v3_strict (30 s) merkt het verschil.
@@ -1399,6 +1405,7 @@ def detect_respiratory_events(
             min_qualifying_fraction=_QUAL_FRAC,
             gap_stats=_gap_stats_hy,
             desat_global_bl_min_local_pct=_DESAT_GBL,
+            desat_global_bl_min_local_drop_pct=_DESAT_GBL_DROP,
             hypopnea_subtype_aasm=hypopnea_subtype_aasm,
             phase_angle_needs_effort=phase_angle_needs_effort,
             shape_evidence=shape_evidence,
@@ -2676,6 +2683,7 @@ def _detect_apneas(
     gap_stats: dict | None = None,
     # None = altijd overnemen = bestaand gedrag; zie profiles.
     desat_global_bl_min_local_pct: float | None = None,
+    desat_global_bl_min_local_drop_pct: float | None = None,
     # Nadir-zoekvenster na het eventeinde, uit het profiel (POST_EVENT_WINDOW_S).
     post_event_win_s: float = 45,
     phase_angle_needs_effort: bool = False,
@@ -2781,6 +2789,7 @@ def _detect_apneas(
                 spo2_data, onset_s, sub_dur, sf_spo2, global_spo2_bl,
                 post_win_s=post_event_win_s,
                 global_baseline_min_local_pct=desat_global_bl_min_local_pct,
+                global_baseline_min_local_drop_pct=desat_global_bl_min_local_drop_pct,
                 nadir_time_axis=nadir_time_axis,
             )
             events.append({
@@ -2923,6 +2932,7 @@ def _detect_hypopneas(
     min_qualifying_fraction: float = 0.90,
     gap_stats: dict | None = None,
     desat_global_bl_min_local_pct: float | None = None,
+    desat_global_bl_min_local_drop_pct: float | None = None,
     hypopnea_subtype_aasm: bool = False,
     phase_angle_needs_effort: bool = False,
     shape_evidence: tuple[bool, float] = (False, 1.0),
@@ -3043,6 +3053,7 @@ def _detect_hypopneas(
                 spo2_data, onset_s, sub_dur, sf_spo2, global_spo2_bl,
                 post_win_s=post_event_win_s,
                 global_baseline_min_local_pct=desat_global_bl_min_local_pct,
+                global_baseline_min_local_drop_pct=desat_global_bl_min_local_drop_pct,
                 nadir_time_axis=nadir_time_axis,
             )
             rule1a = desat is not None and desat >= desat_pct

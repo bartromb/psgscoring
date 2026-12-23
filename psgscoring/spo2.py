@@ -78,6 +78,7 @@ def get_desaturation(
     early_nadir_min_drop_pct: float = 5.0,
     global_baseline_min_local_pct: float | None = None,
     nadir_time_axis: bool = True,
+    global_baseline_min_local_drop_pct: float | None = None,
 ) -> tuple[float | None, float | None]:
     """
     Compute SpO2 desaturation associated with a respiratory event.
@@ -112,6 +113,11 @@ def get_desaturation(
         If not None, only fall back to the global baseline when the local
         pre-event baseline is below this value. Default None preserves
         v0.4.3 / paper-v31 behaviour (always override when global > local).
+    global_baseline_min_local_drop_pct : float | None
+        If not None, the global baseline only overrides the local one when
+        the drop against the LOCAL baseline (local P90 minus nadir) is at
+        least this many percent. A low plateau without a dip then measures
+        against its own level. Default None = always override (unchanged).
     nadir_time_axis : bool
         Meet de "nadir < 3 s na onset"-regel in TIJD. Tot 11-10-2026 werd het
         segment eerst op 50-100 % gefilterd en pas daarna geïndexeerd, dus
@@ -150,12 +156,17 @@ def get_desaturation(
         # Opt-in chronic-baseline-aware behaviour: pass
         # global_baseline_min_local_pct (e.g. 88) to gate the override
         # so it only fires when the local baseline is implausibly low.
+        min_spo2  = float(np.min(seg))
         if global_spo2_baseline is not None and global_spo2_baseline > spo2_bl:
-            if (global_baseline_min_local_pct is None
-                or spo2_bl < global_baseline_min_local_pct):
+            # Tussenvorm (22-12-2026): de globale basislijn mag alleen overnemen
+            # wanneer de SpO2 ook tegen de LOKALE basislijn daalt. Op een laag
+            # plateau zonder dip is "globaal min plateau" geen desaturatie.
+            dip_ok = (global_baseline_min_local_drop_pct is None
+                      or spo2_bl - min_spo2 >= global_baseline_min_local_drop_pct)
+            if dip_ok and (global_baseline_min_local_pct is None
+                           or spo2_bl < global_baseline_min_local_pct):
                 spo2_bl = global_spo2_baseline
 
-        min_spo2  = float(np.min(seg))
         desat     = spo2_bl - min_spo2
         if nadir_time_axis:
             # Index op de ONGEFILTERDE tijd-as: ongeldige samples tellen als
