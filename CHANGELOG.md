@@ -1,3 +1,73 @@
+# Nog niet uitgebracht — metingen teugdetector (`breath_graded`): geen code gewijzigd (23/24-12-2026)
+
+Zes metingen op b54592f, onafhankelijk nagerekend (behalve de `aasm_v3_rec`-armen van punt 3, die
+event voor event gelijk zijn aan een eerdere meting). Geen gewijzigde standaard, geen nieuw veld.
+sensor); `aasm_v3_rec` (envelope-detector) is de bibliotheekstandaard zonder instelling.
+
+**1. Teugdetector tegen envelope-detector op `aasm_v3_rec`, MESA.** Verkennend op 150 nachten: F1
+0,361 -> 0,480. Bevestiging met lezing vooraf op 46 andere nachten (47 gevraagd, 1 te korte slaap):
+
+| arm | F1 | dF1 beter / slechter | MAE | MAE bij ref >= 30 (n 9) | ref >= 15 gescoord < 15 |
+|---|---|---|---|---|---|
+| envelope (uit) | 0,398 | | 8,84 | 16,62 | 14 |
+| `breath_graded` | 0,497 | 36 / 10, p 6e-6 | 8,36 | 14,15 | 12 |
+| envelope + teug-events zonder overlap | 0,507 | 43 / 3 | 7,06 | 9,75 | 6 |
+
+Vier van vier punten gehaald; dF1 > 0 in elk AHI-tertiel. De F1-winst is robuust (precisie 0,53 ->
+0,65, recall 0,41 -> 0,48; ook bij IoU 0,5 en typebewust). De MAE-winst van de vervanging is dat
+niet (22 nachten beter, 22 slechter; hangt aan een nacht). De vereniging overschat het laagste
+tertiel (bias +6,2). Voorbehoud: 35 van de 46 nachten zaten in de trainingsset van het
+arousal-U-Net; op de 11 andere dF1 +0,064 (9 / 2) maar MAE 6,90 -> 8,39. MESA heeft hiermee geen
+respiratoir ongebruikte nachten meer.
+
+**2. Kliniek, 58 nachten met menselijke AHI** (lezing vooraf; drie exacte duplicaten, n 55 geeft
+hetzelfde beeld):
+
+| profiel | MAE | bias | zelfde ernstklasse | mens >= 15, machine < 15 | Spearman |
+|---|---|---|---|---|---|
+| `aasm_v3_breath_dual` (productie) | 4,03 | -0,95 | 48 | 7 | 0,929 |
+| `aasm_v3_rec` | 7,18 | -3,34 | 38 | 10 | 0,858 |
+| `aasm_v3_rec` met `breath_graded` | 6,01 | -5,42 | 36 | 13 | 0,920 |
+| `aasm_v3_rec` + teug-events zonder overlap | 5,88 | +2,73 | 43 | 3 | 0,906 |
+
+De detectorwissel op `aasm_v3_rec` haalt de lezing niet (klasse 36 < 38; gepaard -1,17, 31 / 27,
+p 0,49). Productie is beter dan beide (p 0,0007). Dat voordeel is deels apneus via de dubbele
+sensor, deels werkpunt: de wissel op `aasm_v3_rec` rekent met strengheid 0,50 en telt op 47 van de
+58 nachten te laag. Op 28 nachten met gelijke apneulijst: productie 3,25, wissel 4,61, rec 5,32.
+
+**3. PSG-IPA (5 nachten, 12 scoorders; plafond tussen scoorders 0,667).** Gemiddelde F1 / nachten
+met AHI binnen de scoordersspreiding: `aasm_v3_rec` 0,460 / 3; met `breath_graded` 0,527 / 5;
+`aasm_v3_breath_dual` 0,537 / 3.
+
+**4. Duurplafond van 60 s** (`HYPOPNEA_MAX_DUR_S`; 5 PSG-IPA- + 46 MESA-nachten, productieprofiel).
+Een reeks zwakke teugen boven 60 s wordt afgekapt en de rest weggegooid: 1087 van 18245
+kandidaatreeksen (6,0 %; mediaan 89 s, langste 290 s). Menselijke events boven 60 s: 0 van 539
+(PSG-IPA), 0,8 % (MESA). Plafond 90 / 120 / geen: dF1 < 0,002. Bij 103 lange reeksen ligt een
+menselijk event in het weggegooide deel dat door niets anders geraakt wordt (ongeveer 2 %). Knippen
+in plaats van afkappen geeft 12 % meer hypopneeen; MESA F1 0,525 -> 0,532 (21 beter, 21 slechter;
+zonder een nacht +0,002), bias +0,45 -> +1,88, winst alleen in het hoogste tertiel; PSG-IPA op 4
+van 5 nachten slechter. Geen aanleiding tot wijziging.
+
+**5. Werkpunt `hypopnea_strictness` op `aasm_v3_breath_dual`.**
+
+| strengheid | MESA F1 (n 46) | MESA MAE | MESA bias | PSG-IPA F1 | PSG-IPA binnen spreiding | kliniek MAE (n 58) | kliniek klasse |
+|---|---|---|---|---|---|---|---|
+| 0,20 | 0,531 | 8,04 | +2,93 | 0,516 | 0 / 5 | | |
+| 0,30 | 0,525 | 7,71 | +0,45 | 0,537 | 3 / 5 | 4,03 | 48 |
+| 0,40 | 0,509 | 8,33 | -1,17 | 0,538 | 5 / 5 | 4,40 | 46 |
+| 0,50 | 0,490 | 9,26 | -2,84 | 0,527 | 5 / 5 | | |
+
+MESA (hergebruikte nachten, beschrijvend): 0,40 en 0,50 slechter dan 0,30 op 38 van de 46 nachten;
+0,20 niet te onderscheiden (25 / 20, p 0,16). Kliniek, lezing vooraf, 0,40 tegen 0,30: geen van de
+drie punten gehaald (MAE hoger, klasse 46 < 48, 8 gemiste nachten >= 15 tegen 7); 38 nachten
+slechter, 18 beter, p 0,049 (bij weglating van een nacht 0,03 tot 0,07; de richting is vast: 0,40
+telt op geen enkele nacht hoger). 0,30 blijft. Wat geen werkpunt oplost: overschatting bij lage en
+onderschatting bij hoge AHI (MESA-bias per tertiel bij 0,30: +7,7 / +0,7 / -6,6, in mediaan ongeveer
+half zo groot; een orakel per nacht haalt F1 0,543).
+
+Meetmappen: `teug_bevestiging_mesa_20261223`, `teug_kliniek_20261223`, `psgipa_teug_20261223`,
+`duurplafond_20261224`, `werkpunt_productie_20261224`, `werkpunt_kliniek_20261224`.
+
 # Nog niet uitgebracht — hypopnee-desaturatie: `desat_global_baseline_min_local_drop_pct` (23-12-2026)
 
 Nieuw profielveld `desat_global_baseline_min_local_drop_pct` (standaard `None` = gedrag ongewijzigd).
