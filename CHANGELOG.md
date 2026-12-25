@@ -2,6 +2,7 @@
 
 Zes metingen op b54592f, onafhankelijk nagerekend (behalve de `aasm_v3_rec`-armen van punt 3, die
 event voor event gelijk zijn aan een eerdere meting). Geen gewijzigde standaard, geen nieuw veld.
+Ter orientatie: de kliniek draait `aasm_v3_breath_dual` (teugdetector, strengheid 0,30, dubbele
 sensor); `aasm_v3_rec` (envelope-detector) is de bibliotheekstandaard zonder instelling.
 
 **1. Teugdetector tegen envelope-detector op `aasm_v3_rec`, MESA.** Verkennend op 150 nachten: F1
