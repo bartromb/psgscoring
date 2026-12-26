@@ -33,7 +33,24 @@ gelijk), maar de AHI wordt niet juister. De telling schuift omhoog: gunstig bij 
 hoogste tertiel -6,6 -> -4,8), ongunstig bij lichte (+7,7 -> +8,3) en op PSG-IPA, waar de vooraf
 vastgelegde lezing niet gehaald is (meer nachten buiten de scoordersspreiding). Voorbehoud: de
 MESA-nachten zijn dezelfde waarop de varianten gekozen zijn, dus geen onafhankelijke bevestiging.
-Geen standaard gewijzigd.
+
+**Kliniek, 58 nachten met menselijke AHI** (`fixed_lag` tegen `lag_window`, lezing vooraf,
+onafhankelijk nagerekend; de standaardarm is event voor event gelijk aan de eerdere meting; alleen
+AHI per nacht beschikbaar, dus geen F1):
+
+| maat | MAE | bias | zelfde ernstklasse | mens >= 15, machine < 15 | mens < 15, machine >= 15 |
+|---|---|---|---|---|---|
+| `lag_window` | 4,03 | -0,95 | 48 | 7 | 3 |
+| `fixed_lag` | 3,91 | -0,12 | 47 | 6 | 4 |
+
+De vaste onderschatting verdwijnt over de hele ernstgraad (bias op het gemiddelde van mens en
+machine -0,2 / -1,1 / -1,7 -> +0,3 / -0,3 / -0,3), maar de MAE-winst is niet significant (32 nachten
+beter, 22 slechter, p 0,21) en de lezing vooraf is op de letter niet gehaald: een nacht minder in
+de juiste ernstklasse dan geeist (drie wissels, alle op minder dan 1 /u van een grens). Drie paren
+dubbele nachten; n 55 geeft hetzelfde beeld.
+
+Samen: de maat verschuift de telling omhoog (kliniek naar nul, MESA en PSG-IPA verder boven de
+referentie) zonder de AHI per nacht aantoonbaar juister te maken. Geen standaard gewijzigd.
 
 # Nog niet uitgebracht — metingen teugdetector (`breath_graded`): geen code gewijzigd (23/24-12-2026)
 
