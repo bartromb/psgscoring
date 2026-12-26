@@ -1349,6 +1349,8 @@ def run_pneumo_analysis(
                 desat_threshold_pct=float(profile.get("DESATURATION_DROP_PCT", 3.0)),
                 desat_low_baseline_relaxation=bool(
                     profile.get("DESAT_LOW_BASELINE_RELAXATION", False)),
+                desat_measure=str(
+                    profile.get("HYPOPNEA_DESAT_MEASURE", "lag_window")),
                 strictness=float(profile.get("HYPOPNEA_STRICTNESS", 0.50)),
                 # v0.14.4: de arousal-tak is nu profielgestuurd. Hij was de
                 # enige as die niet gegradeerd was — p_arousal sprong naar het

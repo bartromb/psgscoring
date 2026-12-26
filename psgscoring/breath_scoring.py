@@ -285,17 +285,76 @@ def _pre_event_below_local_baseline(spo2, sf_spo2, onset_s,
     return bool(float(np.percentile(bl, 90)) < low_baseline_pct)
 
 
+DESAT_MEASURES = ("lag_window", "peak_baseline", "fixed_lag")
+
+#: `fixed_lag`: vaste circulatievertraging, basislijnvenster voor het begin en
+#: zoekvenster na het einde van het event.
+_FIXED_LAG_S = 20.0
+_FIXED_PRE_S = 30.0
+_FIXED_POST_S = 45.0
+
+
+def _per_second(seg, sf_spo2):
+    """Mediaan per seconde van een SpO2-fragment; geldige monsters alleen.
+
+    Een maximum of minimum over ruwe monsters volgt een losse uitschieter. De
+    pipeline levert de SpO2 vaak hoger bemonsterd dan de bron (1 Hz, hele
+    procenten, geinterpoleerd), met overshoot op elke stap.
+    """
+    n = max(1, int(round(sf_spo2)))
+    seg = np.asarray(seg, dtype=float)
+    out = []
+    for i in range(0, seg.size, n):
+        blok = seg[i:i + n]
+        blok = blok[np.isfinite(blok) & (blok > 50)]
+        if blok.size:
+            out.append(float(np.median(blok)))
+    return np.asarray(out)
+
+
 def _desat_at(spo2, sf_spo2, onset_s, end_s, lag_s, tol_s=15.0,
-              pre_win_s=60.0):
+              pre_win_s=60.0, measure="lag_window"):
     """``(diepte_pct, nadir)`` voor dit event, gezocht rond de patiëntlag.
 
     De nadir wordt meegegeven omdat het rapport hem toont; hem weglaten en
     ``min_spo2`` op None zetten kost informatie die hier al berekend is.
     Retourneert ``(None, None)`` wanneer er niets te meten valt.
+
+    ``measure`` (profielveld ``hypopnea_desat_measure``):
+
+    * ``lag_window`` (standaard, gedrag tot nu toe): basislijn = P90 van de
+      ``pre_win_s`` voor het begin; dieptepunt in einde + lag +/- ``tol_s``.
+    * ``peak_baseline``: basislijn = hoogste secondemediaan van
+      ``pre_win_s`` voor het begin tot begin + lag; zelfde zoekvenster. De
+      SpO2 loopt achter, dus bij events in reeks valt de herstelpiek van het
+      vorige event na het begin van het volgende.
+    * ``fixed_lag``: vaste vertraging van 20 s in plaats van de per nacht
+      geschatte; basislijn = hoogste secondemediaan van 30 s voor tot 20 s na
+      het begin, dieptepunt = laagste van 20 s na het begin tot 45 s na het
+      einde.
     """
+    if measure not in DESAT_MEASURES:
+        raise ValueError(
+            f"hypopnea_desat_measure={measure!r}; kies uit {DESAT_MEASURES}")
     if spo2 is None:
         return None, None
     s = np.asarray(spo2, dtype=float)
+    if measure != "lag_window":
+        if measure == "peak_baseline":
+            b0, b1 = onset_s - pre_win_s, onset_s + lag_s
+            n0, n1 = end_s + lag_s - tol_s, end_s + lag_s + tol_s
+        else:
+            b0, b1 = onset_s - _FIXED_PRE_S, onset_s + _FIXED_LAG_S
+            n0, n1 = onset_s + _FIXED_LAG_S, end_s + _FIXED_POST_S
+        pre = _per_second(
+            s[int(max(0.0, b0) * sf_spo2):int(max(0.0, b1) * sf_spo2)], sf_spo2)
+        post = _per_second(
+            s[int(max(0.0, n0) * sf_spo2):min(int(max(0.0, n1) * sf_spo2), s.size)],
+            sf_spo2)
+        if pre.size == 0 or post.size == 0:
+            return None, None
+        nadir = float(post.min())
+        return float(pre.max() - nadir), nadir
     a = int(max(0.0, onset_s - pre_win_s) * sf_spo2)
     b = int(onset_s * sf_spo2)
     pre = s[a:b]
@@ -331,6 +390,7 @@ def score_hypopneas_breathwise(
     max_duration_s: float = 60.0,
     desat_threshold_pct: float = 3.0,
     desat_low_baseline_relaxation: bool = False,
+    desat_measure: str = "lag_window",
     candidate_floor: float = 0.15,
     recovery_margin: float = 0.25,
     strictness: float = 0.50,
@@ -396,6 +456,9 @@ def score_hypopneas_breathwise(
     r = 0,194 bij een systematische afwijking van +0,33. Zie de
     moduledocstring.
     """
+    if desat_measure not in DESAT_MEASURES:
+        raise ValueError(
+            f"hypopnea_desat_measure={desat_measure!r}; kies uit {DESAT_MEASURES}")
     onsets, ends, amps = _series(breaths)
     diag = {"n_breaths": int(onsets.size), "n_candidates": 0,
             "spo2_lag_s": None, "template": None, "n_scored": 0}
@@ -521,7 +584,8 @@ def score_hypopneas_breathwise(
         p_flow = graded(d_red, flow_reduction_threshold, flow_width)
         p_dur = graded(d_dur, min_duration_s, dur_width)
 
-        desat, nadir = (_desat_at(spo2, sf_spo2, t0, t1, lag)
+        desat, nadir = (_desat_at(spo2, sf_spo2, t0, t1, lag,
+                                  measure=desat_measure)
                         if spo2 is not None else (None, None))
         # AFWIJKING VAN AASM REGEL 1A, alleen wanneer expliciet aangezet.
         # Bij een reeds gedaalde saturatie is de fysiologische ruimte voor een

@@ -1587,6 +1587,24 @@ class PostProcessingRules:
 
     Default False = ongewijzigd gedrag."""
 
+    hypopnea_desat_measure: str = "lag_window"
+    """Hoe de teugdetector de desaturatie bij een kandidaat meet (26-12-2026).
+
+    `lag_window` (standaard) = gedrag tot nu toe: basislijn P90 van de 60 s
+    voor het event, dieptepunt rond einde + de per nacht geschatte vertraging.
+    De SpO2 loopt achter: bij events in reeks herstelt de saturatie nog van
+    het vorige event en valt de piek NA het begin van het nieuwe. Op 46
+    MESA-nachten lag de basislijn bij afgewezen kandidaten met een menselijke
+    desaturatie daardoor 1,1 punt onder die van de scoorder (94,15 tegen
+    95,24); bij gescoorde events is er geen verschil. De geschatte vertraging
+    week bovendien op 11 van 39 nachten meer dan 15 s af.
+
+    `peak_baseline`: basislijn = hoogste secondemediaan tot begin +
+    vertraging; zoekvenster ongewijzigd. `fixed_lag`: vaste vertraging van
+    20 s, basislijn van 30 s voor tot 20 s na het begin, dieptepunt van 20 s
+    na het begin tot 45 s na het einde. Alleen gelezen door `breath_graded`.
+    Elk profiel blijft byte-identiek op de standaard. Niet gevalideerd."""
+
     hypopnea_desat_width: float = 0.80
     """v0.14.4: breedte van de zachte stap op de desaturatie-as.
 
@@ -4268,6 +4286,7 @@ FIELD_DETECTOR_PATH: Dict[str, str] = {
     "hypopnea_strictness":                    "breath_graded",
     "hypopnea_arousal_weight":                "breath_graded",
     "hypopnea_desat_width":                   "breath_graded",
+    "hypopnea_desat_measure":                 "breath_graded",
     "hypopnea_arousal_latency_grading":       "breath_graded",
     "desat_low_baseline_relaxation":          "breath_graded",
     "rule1a_arousal_enabled":                 "both",

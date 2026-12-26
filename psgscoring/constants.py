@@ -112,6 +112,7 @@ def _profile_to_legacy_dict(profile) -> dict:
         "HYPOPNEA_STRICTNESS":    pp.hypopnea_strictness,
         "HYPOPNEA_AROUSAL_WEIGHT":  pp.hypopnea_arousal_weight,
         "HYPOPNEA_DESAT_WIDTH":     pp.hypopnea_desat_width,
+        "HYPOPNEA_DESAT_MEASURE":   pp.hypopnea_desat_measure,
         "THERMISTOR_AGREEMENT_WEIGHTING": pp.thermistor_agreement_weighting,
         "THERMISTOR_GATE":          pp.thermistor_gate,
         "HYPOPNEA_FORCE_LINEARISATION": pp.hypopnea_force_linearisation,

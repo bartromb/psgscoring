@@ -1,3 +1,40 @@
+# Nog niet uitgebracht — profielveld `hypopnea_desat_measure` (26-12-2026), standaard ongewijzigd
+
+Nieuw veld voor de teugdetector (`breath_graded`): hoe de desaturatie bij een hypopnee-kandidaat
+gemeten wordt. Standaard `lag_window` = het bestaande gedrag, event voor event gelijk.
+
+- `lag_window` (standaard): basislijn P90 van de 60 s voor het begin, dieptepunt rond einde +
+  per nacht geschatte vertraging.
+- `peak_baseline`: basislijn = hoogste secondemediaan tot begin + vertraging.
+- `fixed_lag`: vaste vertraging van 20 s; basislijn hoogste secondemediaan van 30 s voor tot 20 s
+  na het begin, dieptepunt van begin + 20 s tot einde + 45 s. Onafhankelijk van de geschatte
+  vertraging.
+
+Aanleiding: bij afgewezen kandidaten die een menselijke hypopnee raken mat de machine een daling
+van 1,95 % tegen 3,60 % volgens de referentie (basislijn 1,1 % te laag, dieptepunt 0,8 % te hoog;
+de geschatte vertraging week op 11 van 39 nachten meer dan 15 s af).
+
+Gemeten op `aasm_v3_breath_dual`, onafhankelijk nagerekend:
+
+| cohort | maat | F1 | MAE | bias | binnen scoordersspreiding |
+|---|---|---|---|---|---|
+| MESA, 46 nachten | `lag_window` | 0,525 | 7,71 | +0,45 | |
+| | `peak_baseline` | 0,539 (34 beter / 8 slechter) | 7,59 | +1,47 | |
+| | `fixed_lag` | 0,546 (34 / 9) | 7,71 | +1,63 | |
+| PSG-IPA, 5 nachten | `lag_window` | 0,537 | | +2,2 | 3 van 5 |
+| | `peak_baseline` | 0,549 | | +3,7 | 2 van 5 |
+| | `fixed_lag` | 0,558 | | +3,8 | 1 van 5 |
+
+(PSG-IPA: F1 = mediaan over 12 scoorders, gemiddeld over de nachten; plafond tussen scoorders
+0,667; bias = afwijking van de scoordersmediaan.)
+
+Lezing: de events worden beter teruggevonden (de winst is recall: 0,57 -> 0,61 op MESA, precisie
+gelijk), maar de AHI wordt niet juister. De telling schuift omhoog: gunstig bij zware nachten (bias
+hoogste tertiel -6,6 -> -4,8), ongunstig bij lichte (+7,7 -> +8,3) en op PSG-IPA, waar de vooraf
+vastgelegde lezing niet gehaald is (meer nachten buiten de scoordersspreiding). Voorbehoud: de
+MESA-nachten zijn dezelfde waarop de varianten gekozen zijn, dus geen onafhankelijke bevestiging.
+Geen standaard gewijzigd.
+
 # Nog niet uitgebracht — metingen teugdetector (`breath_graded`): geen code gewijzigd (23/24-12-2026)
 
 Zes metingen op b54592f, onafhankelijk nagerekend (behalve de `aasm_v3_rec`-armen van punt 3, die

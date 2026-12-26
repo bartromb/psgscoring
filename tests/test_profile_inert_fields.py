@@ -23,6 +23,7 @@ BREATH_ALLEEN = {
     "hypopnea_strictness",
     "hypopnea_arousal_weight",
     "hypopnea_desat_width",
+    "hypopnea_desat_measure",
     "hypopnea_arousal_latency_grading",
     "desat_low_baseline_relaxation",
 }
