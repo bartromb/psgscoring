@@ -930,6 +930,102 @@ def _event_sensors(e):
     return ("apnea",)
 
 
+def veto_apneas_without_amplitude_drop(events, pressure, sf_pressure,
+                                       thermistor, sf_thermistor, *,
+                                       ratio_max, pre_start_s=60.0,
+                                       pre_end_s=5.0, min_pre_fraction=0.05):
+    """Schrap apneus waarvan de eigen sensor geen amplitudedaling toont.
+
+    Per apneu: de spreiding (P95 - P5) van het ruwe signaal tijdens het event
+    gedeeld door die in het venster van ``pre_start_s`` tot ``pre_end_s`` voor
+    het begin. Is die verhouding ``>= ratio_max``, dan ademde de sensor tijdens
+    de "apneu" even diep als ervoor en vervalt het event. De eigen sensor is de
+    thermistor bij ``corroboration == "thermistor_only"``, anders de neusdruk
+    (``pressure``; bij een enkele sensor het apneukanaal).
+
+    Niet meetbaar (kanaal ontbreekt, te weinig eindige monsters, of een
+    voorvenster dat vlakker is dan ``min_pre_fraction`` van de spreiding over
+    de hele opname) betekent: het event blijft staan. Hypopneeen en andere
+    events worden niet aangeraakt. Behouden apneus krijgen
+    ``own_amplitude_ratio``.
+
+    Retourneert ``(behouden, info)``.
+    """
+    ratio_max = float(ratio_max)
+    if not ratio_max > 0:
+        raise ValueError("APNEA_AMPLITUDE_VETO_RATIO moet > 0 zijn, kreeg %r"
+                         % (ratio_max,))
+
+    if pressure is not None:
+        pressure = np.asarray(pressure, dtype=float)
+    if thermistor is not None:
+        thermistor = np.asarray(thermistor, dtype=float)
+
+    def _spread(x):
+        x = x[np.isfinite(x)]
+        if x.size < 10:
+            return None
+        return float(np.percentile(x, 95) - np.percentile(x, 5))
+
+    _night: dict = {}
+
+    def _ratio(sig, sf, t0, t1):
+        if sig is None or not sf:
+            return None
+        key = id(sig)
+        if key not in _night:
+            _night[key] = _spread(sig)
+        night = _night[key]
+        a0 = int(max(t0 - pre_start_s, 0.0) * sf)
+        a1 = int(max(t0 - pre_end_s, 0.0) * sf)
+        if a1 - a0 < 0.5 * (pre_start_s - pre_end_s) * sf:
+            return None
+        pre = sig[a0:a1]
+        if np.isfinite(pre).mean() < 0.5:
+            return None
+        ev = sig[int(t0 * sf):int(t1 * sf)]
+        if ev.size == 0 or np.isfinite(ev).mean() < 0.5:
+            return None
+        s_pre, s_ev = _spread(pre), _spread(ev)
+        if s_pre is None or s_ev is None or not night:
+            return None
+        if s_pre < min_pre_fraction * night:
+            return None
+        return s_ev / s_pre
+
+    kept, dropped = [], []
+    n_checked = n_unmeasurable = 0
+    for e in events:
+        t = str(e.get("type", ""))
+        is_apnea = "hypopnea" not in t and (
+            t in ("obstructive", "central", "mixed", "uncertain", "apnea")
+            or "apnea" in t)
+        if not is_apnea:
+            kept.append(e)
+            continue
+        n_checked += 1
+        t0 = float(e.get("onset_s") or 0.0)
+        t1 = t0 + float(e.get("duration_s") or 0.0)
+        if e.get("corroboration") == "thermistor_only":
+            r = _ratio(thermistor, sf_thermistor, t0, t1)
+        else:
+            r = _ratio(pressure, sf_pressure, t0, t1)
+        if r is None:
+            n_unmeasurable += 1
+            kept.append(e)
+        elif r >= ratio_max:
+            dropped.append(e)
+        else:
+            e["own_amplitude_ratio"] = round(r, 3)
+            kept.append(e)
+    info = {"ratio_max": ratio_max, "n_checked": n_checked,
+            "n_dropped": len(dropped), "n_unmeasurable": n_unmeasurable,
+            "n_dropped_by_corroboration": {
+                k: sum(1 for e in dropped if (e.get("corroboration") or "single") == k)
+                for k in sorted({(e.get("corroboration") or "single") for e in dropped})}}
+    return kept, info
+
+
 def confirm_dropout_events(events, intervals, spo2, sf_spo2, hypno, *,
                            drop_pct=3.0, post_win_s=45.0, post_s=15.0,
                            only=None, epoch_len_s=30.0, unique="strict",

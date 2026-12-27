@@ -806,6 +806,29 @@ def run_pneumo_analysis(
                     _cd["n_both"], _cd["n_thermistor_only"],
                     _cd["n_pressure_only"], _cd["n_kept"])
 
+    # ── Apneu zonder amplitudedaling op de eigen sensor (opt-in) ──────────
+    # Vóór stap 7b en vóór de uitvalbevestiging: een vervallen apneu mag
+    # verderop niets meer verdringen.
+    _veto_ratio = profile.get("APNEA_AMPLITUDE_VETO_RATIO")
+    if _veto_ratio is not None and resp.get("success"):
+        from .postprocess import veto_apneas_without_amplitude_drop
+        _dual = flow_therm_data is not None and flow_pressure_data is not None
+        _kept, _vi = veto_apneas_without_amplitude_drop(
+            resp.get("events", []) or [],
+            flow_pressure_data if _dual else apnea_flow,
+            (sf_fp or sf_apnea) if _dual else sf_apnea,
+            flow_therm_data if _dual else None,
+            (sf_ft or sf_apnea) if _dual else None,
+            ratio_max=float(_veto_ratio))
+        resp["apnea_amplitude_veto"] = _vi
+        if _vi["n_dropped"]:
+            resp["events"] = _kept
+            resp["summary"] = _compute_summary(
+                _kept, hypno, artifact_epochs, denominator=_den_mode)
+        logger.info("[pneumo] apneu zonder amplitudedaling: %d getoetst, %d "
+                    "vervallen, %d niet meetbaar", _vi["n_checked"],
+                    _vi["n_dropped"], _vi["n_unmeasurable"])
+
     # ── Sensoruitval, werkwijze confirm_desat: fase 1, de apneus ──────────
     # Vóór stap 7b: een vervallen apneu mag daar geen hypopnee meer
     # verdringen. De hypopneeën volgen in stap 8b2, op de definitieve lijst.

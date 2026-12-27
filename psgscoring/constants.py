@@ -236,6 +236,7 @@ def _profile_to_legacy_dict(profile) -> dict:
         "ML_THRESHOLD":               pp.ml_threshold,
         "ML_AROUSAL_FEATURES":        pp.ml_arousal_features,
         "AROUSAL_LIMB_WIRED":         pp.arousal_limb_wired,
+        "APNEA_AMPLITUDE_VETO_RATIO": pp.apnea_amplitude_veto_ratio,
         "DUAL_SENSOR_APNEA":          pp.dual_sensor_apnea,
         "DUAL_SENSOR_CORROBORATION":  pp.dual_sensor_corroboration,
         # v0.35.0: voorwaardelijke vereniging (opt-in, default None).

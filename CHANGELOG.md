@@ -1,3 +1,40 @@
+# Nog niet uitgebracht — profielveld `apnea_amplitude_veto_ratio` (27-12-2026), standaard uit
+
+Nieuw veld (standaard `None` = het bestaande gedrag): een apneu vervalt als de eigen sensor
+tijdens het event geen amplitudedaling toont.
+
+- Maat: spreiding (P95 − P5) tijdens het event gedeeld door de spreiding in het venster van 60 tot
+  5 s voor het begin. Is die verhouding ≥ de grens (bv. 0,7), dan vervalt de apneu.
+- Eigen sensor: de thermistor voor een apneu die alleen de thermistor zag, anders de neusdruk.
+- Niet meetbaar → de apneu blijft staan: kanaal ontbreekt, te kort of te veel gaten in het
+  voorvenster, of een voorvenster vlakker dan 5 % van de spreiding over de hele opname.
+- Hypopneeën worden niet aangeraakt. De toets loopt voor de uitval-bevestiging en voor stap 7b,
+  zodat de teugdetector op de vrijgekomen plaats nog een hypopnee kan scoren.
+- `postprocess.veto_apneas_without_amplitude_drop`; 9 toetsen in `tests/test_apnea_amplitude_veto.py`.
+
+Meting op het productieprofiel `aasm_v3_breath_dual` (lezing vooraf vastgelegd, hoofdarm 0,7;
+onafhankelijk nagerekend). De 46 MESA-nachten zijn hergebruikt en zijn de nachten waarop de toets
+bedacht is: geen onafhankelijke bevestiging.
+
+| MESA, 46 nachten | F1 | P | R | MAE | bias | apneus | hypopneeën |
+|---|---|---|---|---|---|---|---|
+| uit | 0,5252 | 0,566 | 0,578 | 7,71 | +0,45 | 2563 | 3121 |
+| 0,5 | 0,5293 | 0,590 | 0,568 | 7,20 | −0,74 | 2158 | 3204 |
+| 0,7 | 0,5295 | 0,584 | 0,573 | 7,28 | −0,33 | 2317 | 3153 |
+| 0,9 | 0,5278 | 0,577 | 0,575 | 7,41 | −0,01 | 2421 | 3135 |
+
+- 0,7 tegen uit: dF1 +0,0043 (20 nachten beter, 8 slechter, p 0,010); |AHI-fout| −0,43 (15/13,
+  p 0,12, niet aangetoond). 246 apneus vervallen, waarvan 53 een menselijk event raken; 33
+  hypopneeën komen erbij. Bias per tertiel +6,98 / −0,16 / −7,33 (uit +7,69 / +0,69 / −6,58);
+  MAE in het hoogste tertiel 7,63 → 7,64. De lezing vooraf is op de letter gehaald (7 van 7).
+- PSG-IPA: de vier armen zijn identiek. Die opnames hebben één flowkanaal en elke apneu toont een
+  echte daling (hoogste verhouding 0,31); PSG-IPA zegt dus niets over het nut.
+- De verkennende simulatie zonder de regel van het vlakke voorvenster schrapte 795 apneus (MAE
+  5,80). De 549 apneus die de regel spaart zijn voor 85 % vals en liggen in stukken waar het signaal
+  al vlak lag (sensoruitval, zie `flow_dropout_min_s`). De drempel van 5 % is niet gevarieerd.
+
+Besluit: het veld blijft uit; geen kliniekmeting gedaan.
+
 # Nog niet uitgebracht — profielveld `hypopnea_desat_measure` (26-12-2026), standaard ongewijzigd
 
 Nieuw veld voor de teugdetector (`breath_graded`): hoe de desaturatie bij een hypopnee-kandidaat

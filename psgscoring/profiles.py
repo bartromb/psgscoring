@@ -1925,6 +1925,20 @@ class PostProcessingRules:
     Default 0.65 was the bias-near-zero operating point on the q=7
     holdout (paper v34 §S5.6 sweep table)."""
 
+    apnea_amplitude_veto_ratio: Optional[float] = None
+    """Schrap een apneu waarvan de eigen sensor geen amplitudedaling toont.
+
+    ``None`` (standaard): uit. Een getal (bv. ``0.7``): de spreiding (P95 - P5)
+    van het ruwe signaal tijdens de apneu gedeeld door die in het venster van
+    60 tot 5 s voor het begin; is de verhouding minstens dit getal, dan vervalt
+    de apneu. De eigen sensor is de thermistor bij een ``thermistor_only``-
+    apneu, anders de neusdruk. Niet meetbaar = blijft staan.
+
+    Aanleiding (MESA, 25-12-2026): op enkele nachten scoort de detector na een
+    uitschieter in de neusdruk aaneengesloten ketens apneus terwijl de
+    amplitude tijdens het event gelijk is aan die ervoor. Zie de CHANGELOG voor
+    de meting; niet aangezet."""
+
     dual_sensor_apnea: bool = False
     """v0.14.0: gebruik BEIDE flowsensoren voor apneus in plaats van te kiezen.
 
