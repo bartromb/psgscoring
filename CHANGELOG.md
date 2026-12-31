@@ -1,3 +1,22 @@
+# Nog niet uitgebracht — vijf hypothesen "dichter bij de scoorder", eerste metingen (31-12-2026)
+
+Alleen metingen, geen code in de bibliotheek. Preregistraties gecommit voor de run (91130e4);
+onafhankelijk nagerekend. PSG-IPA: 5 nachten, 12 scoorders; MESA: 46 hergebruikte nachten.
+
+| hypothese | cohort | maat | uitkomst | lezing vooraf gehaald | vervolg |
+|---|---|---|---|---|---|
+| H3 stadia en events | PSG-IPA | YASA-hypnogram tegen dat van de scoorder | TST −56 min, F1 0,537 → 0,494, 118 events weg; 81 % van de epochs met gemist event geflankeerd | ja, maar de controle is leeg (gedeelde slaap 49 % tegen 45 %) | aandeel meten op kliniek met DOMINO-hypnogram; herlabelveld niet bouwen |
+| H2 treinen | MESA, PSG-IPA | 2×2-tabellen | afgewezen op fase 1,39×, geïsoleerd vals 1,21× | nee | afgesloten |
+| H5 kans | PSG-IPA | p tegen fractie scoorders | Spearman 0,504, curve daalt, p overschat (0,93 ↔ 0,61) | nee (2 van 3) | afgesloten; kansmodel vraagt training |
+| H4 schermmaat | — | — | wacht op de DOMINO-weergave-instellingen | — | — |
+| H1 anker | — | — | wacht op export van de auto-analyse en de EC-vraag | — | — |
+
+Bevindingen: `docs/h3_events_en_stadia_bevinding_20261231.md`, `docs/h2_trein_bevinding_20261231.md`,
+`docs/h5_verdeling_bevinding_20261231.md`.
+
+Belangrijkste les: de staande MESA- en PSG-IPA-harnassen scoren op het menselijke hypnogram. De
+stadiëringsfout zit dus in geen enkel eerder respiratoir cijfer, terwijl de kliniek op YASA draait.
+
 # Nog niet uitgebracht — profielveld `apnea_amplitude_veto_ratio` (27-12-2026), standaard uit
 
 Nieuw veld (standaard `None` = het bestaande gedrag): een apneu vervalt als de eigen sensor
