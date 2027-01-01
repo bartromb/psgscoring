@@ -1,3 +1,14 @@
+# Nog niet uitgebracht — `scripts/compare_domino_cohort.py` (01-01-2027)
+
+Voorwerk uit de brief "dichter bij de scoorder": `scripts/compare_domino.py` over een reeks
+nachten, één rij per nacht (κ, TST beide kanten, F1 in DOMINO-slaap en in gedeelde slaap,
+gemiste events per machine-stadium, typewissels) en een samenvatting (mediaan, en F1 op de
+samengetelde TP/FN/FP). Nachten via `--dir` (één submap per nacht) of `--manifest`. Een nacht
+die faalt of waarvan de klok afwijkt stopt de reeks niet en telt niet mee in de samenvatting.
+De tabel bevat geen pad, datum of kloktijd. Geen code in de bibliotheek; 11 toetsen op
+synthetische exports. Nog niet op een echte export gedraaid: de resultaten van de ene
+DOMINO-nacht staan alleen op de server.
+
 # Nog niet uitgebracht — vijf hypothesen "dichter bij de scoorder", eerste metingen (31-12-2026)
 
 Alleen metingen, geen code in de bibliotheek. Preregistraties gecommit voor de run (91130e4);
